@@ -1,0 +1,2911 @@
+(function (global) {
+  'use strict';
+
+  let cachedAlgos = null;
+
+  function getAlgos() {
+    if (cachedAlgos) return cachedAlgos;
+    if (typeof window !== 'undefined' && window.GGI1 && window.GGI1.ALGOS) {
+      cachedAlgos = window.GGI1.ALGOS;
+      return cachedAlgos;
+    }
+    if (global && global.GGI1 && global.GGI1.ALGOS) {
+      cachedAlgos = global.GGI1.ALGOS;
+      return cachedAlgos;
+    }
+    if (typeof require === 'function') {
+      cachedAlgos = require('../js/algos.js');
+      return cachedAlgos;
+    }
+    throw new Error('GGI1.ALGOS ist nicht geladen. Bitte js/algos.js vor data/quizzes.js einbinden.');
+  }
+
+  const CATEGORIES = [
+    { id: 'quicksort', moduleId: 'm3', label: 'Quicksort & Heapsort (Kap. 7)', short: 'Sortieren' },
+    { id: 'binsearch_fastpow', moduleId: 'm3', label: 'Binäre Suche & fastpow (Kap. 6)', short: 'Suche & fastpow' },
+    { id: 'pointers_memory', moduleId: 'm1', label: 'Zeiger, Arrays & Smart Pointer (Kap. 3–5)', short: 'Speicher & Zeiger' },
+    { id: 'bits_control', moduleId: 'm1', label: 'Bit-Ops, 2er-Komplement & Präprozessor (Kap. 3)', short: 'Bits & Makros' },
+    { id: 'complexity', moduleId: 'm3', label: 'O-Notation & Komplexitätsklassen (Kap. 6–7)', short: 'O-Notation' },
+    { id: 'trees_linear', moduleId: 'm4', label: 'Bäume, AVL, Stacks & Ringpuffer (Kap. 8–9)', short: 'Bäume & Linear' },
+    { id: 'graphs_design', moduleId: 'm4', label: 'Graphen & Algorithmenentwurf (Kap. 10–11)', short: 'Graphen & Entwurf' },
+    { id: 'code_output', moduleId: 'm2', label: 'C/C++ Code-Ausgabe-Challenge (stdout)', short: 'Code-Ausgabe' }
+  ];
+
+  const CATEGORY_MAP = Object.create(null);
+  CATEGORIES.forEach((cat) => {
+    CATEGORY_MAP[cat.id] = cat;
+  });
+
+  // Slot für eigene Aufgaben und Probeklausur
+  const CUSTOM_SLOT = {
+    label: 'Eigene Aufgaben & Probeklausur',
+    items: []
+  };
+
+  // Topic ID mapping aligned 1:1 with data/syllabus.js (t1_1..t1_7, t2_1..t2_7, t3_1..t3_7, t4_1..t4_9)
+  const TOPIC_MAP = {
+    quicksort: 't3_5',
+    heapsort: 't3_6',
+    binsearch: 't3_3',
+    fastpow: 't3_2',
+    complexity_o: 't3_1',
+    complexity_sort: 't3_4',
+    complexity_lower: 't3_7',
+    pointers: 't1_3',
+    arrays_sizeof: 't2_4',
+    smart_ptr: 't1_4',
+    bits_2comp: 't1_2',
+    bits_ops: 't1_5',
+    preprocessor: 't2_3',
+    control_flow: 't1_6',
+    loops: 't1_7',
+    scope_ref: 't2_1',
+    structs_oop: 't2_6',
+    struct_arrow: 't2_5',
+    polymorphism: 't2_7',
+    lambdas: 't2_3',
+    ringbuffer: 't4_2',
+    lists_stacks: 't4_1',
+    trees_bst: 't4_4',
+    trees_trav: 't4_3',
+    trees_avl: 't4_5',
+    graphs_traversal: 't4_8',
+    graphs_dijkstra: 't4_7',
+    graphs_kruskal: 't4_8',
+    algo_design: 't4_9'
+  };
+
+  // ---------------------------------------------------------------------------
+  // RNG & Utility Helpers
+  // ---------------------------------------------------------------------------
+
+  let questionCounter = 0;
+
+  function makeRng(rng) {
+    if (typeof rng === 'function') return rng;
+    if (typeof rng === 'number' && Number.isFinite(rng)) {
+      let a = (rng >>> 0) || 0x9e3779b9;
+      return function mulberry32() {
+        a |= 0;
+        a = (a + 0x6d2b79f5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    return Math.random;
+  }
+
+  function randInt(rng, min, max) {
+    return min + Math.floor(rng() * (max - min + 1));
+  }
+
+  function pick(rng, arr) {
+    return arr[Math.floor(rng() * arr.length)];
+  }
+
+  function shuffle(rng, arr) {
+    const copy = arr.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = copy[i];
+      copy[i] = copy[j];
+      copy[j] = tmp;
+    }
+    return copy;
+  }
+
+  function uniqueInts(rng, count, min, max) {
+    const used = new Set();
+    const out = [];
+    let guard = 0;
+    while (out.length < count && guard < count * 40) {
+      guard++;
+      const v = randInt(rng, min, max);
+      if (!used.has(v)) {
+        used.add(v);
+        out.push(v);
+      }
+    }
+    return out;
+  }
+
+  function nextId(categoryId, tag) {
+    questionCounter += 1;
+    return `q_${categoryId}_${tag}_${questionCounter}`;
+  }
+
+  function buildMcQuestion(base, correctOption, distractors, rng) {
+    const unique = [String(correctOption)];
+    const seen = new Set(unique);
+    for (let i = 0; i < distractors.length && unique.length < 4; i++) {
+      const d = String(distractors[i]);
+      if (!seen.has(d)) {
+        seen.add(d);
+        unique.push(d);
+      }
+    }
+    const options = shuffle(rng, unique);
+    const expectedIndex = options.indexOf(String(correctOption));
+    return Object.assign({}, base, {
+      type: 'mc',
+      options,
+      placeholder: 'Option 1–4 wählen',
+      expected: options[expectedIndex],
+      expectedIndex,
+      acceptedFormats: base.acceptedFormats || []
+    });
+  }
+
+  function formatHex8(val) {
+    return '0x' + ((val & 0xff) >>> 0).toString(16).toUpperCase().padStart(2, '0');
+  }
+
+  function formatBin8(val) {
+    return ((val & 0xff) >>> 0).toString(2).padStart(8, '0');
+  }
+
+  function formatBin8Grouped(val) {
+    const b = formatBin8(val);
+    return b.slice(0, 4) + ' ' + b.slice(4);
+  }
+
+  function collectTreeNodes(node, out) {
+    if (!node) return out;
+    out.push(node);
+    collectTreeNodes(node.left, out);
+    collectTreeNodes(node.right, out);
+    return out;
+  }
+
+  function formatGraphEdges(graph) {
+    const arrow = graph.directed ? '->' : '--';
+    return graph.edges
+      .map((e) => `${e.u} ${arrow} ${e.v}  (Gewicht: ${e.w})`)
+      .join('\n');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Category 1: Quicksort & Heapsort (Kap. 7) — Ground Truth via ALGOS
+  // ---------------------------------------------------------------------------
+
+  function genQuicksortPartitionK(rng) {
+    const ALGOS = getAlgos();
+    let arr;
+    let trace;
+    let lomuto;
+    let usePreset = rng() < 0.25;
+
+    if (usePreset) {
+      const presets = [
+        [28, 29, 79, 71, 78, 44, 60, 62, 34, 87, 16, 46],
+        [5, 2, 8, 1, 7],
+        [42, 17, 83, 29, 61, 14, 73, 38, 55]
+      ];
+      arr = pick(rng, presets).slice();
+      trace = ALGOS.quicksortTrace(arr);
+      lomuto = ALGOS.lomutoComparison(arr);
+    } else {
+      // Search for a clean random array with >= 3 partition calls (preferably diverging from Lomuto)
+      let best = null;
+      for (let attempt = 0; attempt < 15; attempt++) {
+        const len = randInt(rng, 7, 10);
+        const cand = uniqueInts(rng, len, 10, 95);
+        const tr = ALGOS.quicksortTrace(cand);
+        const lom = ALGOS.lomutoComparison(cand);
+        if (tr.partitionCalls.length >= 3) {
+          const differs =
+            lom.partitionCalls.length >= 3 &&
+            (tr.partitionCalls[1].returnedK !== lom.partitionCalls[1].returnedK ||
+              tr.partitionCalls[2].returnedK !== lom.partitionCalls[2].returnedK);
+          best = { arr: cand, trace: tr, lomuto: lom };
+          if (differs) break;
+        }
+      }
+      if (!best) {
+        arr = [28, 29, 79, 71, 78, 44, 60, 62, 34, 87, 16, 46];
+        trace = ALGOS.quicksortTrace(arr);
+        lomuto = ALGOS.lomutoComparison(arr);
+      } else {
+        arr = best.arr;
+        trace = best.trace;
+        lomuto = best.lomuto;
+      }
+    }
+
+    const maxCall = Math.min(3, trace.partitionCalls.length);
+    const targetCall = maxCall >= 3 ? (rng() < 0.7 ? 3 : 2) : maxCall;
+    const callInfo = trace.partitionCalls[targetCall - 1];
+    const kSeq = trace.partitionCalls
+      .slice(0, targetCall)
+      .map((c) => `Aufruf ${c.callNo}: partition(l=${c.l}, r=${c.r}, Pivot=${c.pivotVal}) → k = ${c.returnedK}, Feld = [${c.arrayAfter.join(', ')}]`)
+      .join('\n');
+
+    let lomutoNote = '';
+    if (lomuto && lomuto.partitionCalls && lomuto.partitionCalls.length >= targetCall) {
+      const lomK = lomuto.partitionCalls.slice(0, targetCall).map((c) => c.returnedK).join(', ');
+      const rwthK = trace.partitionCalls.slice(0, targetCall).map((c) => c.returnedK).join(', ');
+      if (lomK !== rwthK) {
+        lomutoNote = `\nAchtung Prüfungsfalle: Lomuto liefert hier k = ${lomK} statt RWTH-Skript k = ${rwthK}!`;
+      }
+    }
+
+    return {
+      id: nextId('quicksort', 'qs_k'),
+      categoryId: 'quicksort',
+      moduleId: 'm3',
+      topicId: TOPIC_MAP.quicksort,
+      title: `Quicksort (Kap. 7.2): Rückgabewert k nach ${targetCall}. partition`,
+      type: 'number',
+      prompt: `Auf das 0-indizierte Feld A wird Quicksort exakt nach Skript Kap. 7.2 (Hoare/Sedgewick, Pivot = A[r], i von links, j von r-1, linke Teilfolge quick_sort(A, l, k-1) zuerst) angewendet. Welchen Wert k gibt der ${targetCall}. Aufruf von partition zurück?`,
+      code: `Index: ${arr.map((_, idx) => String(idx).padStart(2, ' ')).join(' ')}\nA    : ${arr.map((v) => String(v).padStart(2, ' ')).join(' ')}`,
+      options: null,
+      placeholder: 'z. B. 3',
+      expected: String(callInfo.returnedK),
+      expectedIndex: null,
+      acceptedFormats: [],
+      explanation: `Spur nach Skript Kap. 7.2 (Pivot = A[r], i++ solange A[i] <= v && i < r, j-- solange A[j] >= v && j >= l):\n${kSeq}\nGesuchter Wert nach dem ${targetCall}. Aufruf: k = ${callInfo.returnedK}.${lomutoNote}`,
+      scriptRef: 'Skript Kap. 7.2 · S. 208–211 (OpenForum)',
+      points: 5,
+      labPreset: { lab: 'quicksort', data: { array: arr } }
+    };
+  }
+
+  function genQuicksortArrayAfterFirst(rng) {
+    const ALGOS = getAlgos();
+    const len = randInt(rng, 6, 7);
+    const arr = uniqueInts(rng, len, 10, 90);
+    const trace = ALGOS.quicksortTrace(arr);
+    const first = trace.partitionCalls[0];
+    const expectedStr = first.arrayAfter.join(', ');
+
+    return {
+      id: nextId('quicksort', 'qs_arr1'),
+      categoryId: 'quicksort',
+      moduleId: 'm3',
+      topicId: TOPIC_MAP.quicksort,
+      title: 'Quicksort (Kap. 7.2): Feld nach 1. partition-Aufruf',
+      type: 'text',
+      prompt: `Führe exakt einen Aufruf von partition(A, 0, ${len - 1}) nach Skript Kap. 7.2 (Pivot = A[${len - 1}] = ${first.pivotVal}) auf dem Feld A aus. Wie lautet das Feld A direkt nach dem abschließenden Pivot-Tausch exchange(&A[i], &A[k])?`,
+      code: `A = [${arr.join(', ')}]`,
+      options: null,
+      placeholder: 'z. B. 16, 29, 34, ...',
+      expected: expectedStr,
+      expectedIndex: null,
+      acceptedFormats: [first.arrayAfter.join(' ')],
+      explanation: `Pivot ist A[${len - 1}] = ${first.pivotVal}. i startet bei 0, j startet bei ${len - 2}. Nach dem Kreuzen von i und j wird A[i] mit dem Pivot A[${len - 1}] getauscht → Pivot landet auf k = ${first.returnedK}.\nFeld nach 1. partition: [${expectedStr}].`,
+      scriptRef: 'Skript Kap. 7.2 · S. 208–211',
+      points: 4,
+      labPreset: { lab: 'quicksort', data: { array: arr } }
+    };
+  }
+
+  function genQuicksortVsLomutoMc(rng) {
+    const ALGOS = getAlgos();
+    let arr = [28, 29, 79, 71, 78, 44, 60, 62, 34, 87, 16, 46];
+    let trace = ALGOS.quicksortTrace(arr);
+    let lomuto = ALGOS.lomutoComparison(arr);
+
+    if (rng() > 0.35) {
+      for (let attempt = 0; attempt < 20; attempt++) {
+        const cand = uniqueInts(rng, randInt(rng, 8, 10), 11, 95);
+        const tr = ALGOS.quicksortTrace(cand);
+        const lom = ALGOS.lomutoComparison(cand);
+        if (tr.partitionCalls.length >= 3 && lom.partitionCalls.length >= 3) {
+          const rwthSeq = tr.partitionCalls.slice(0, 3).map((c) => c.returnedK).join(', ');
+          const lomSeq = lom.partitionCalls.slice(0, 3).map((c) => c.returnedK).join(', ');
+          if (rwthSeq !== lomSeq) {
+            arr = cand;
+            trace = tr;
+            lomuto = lom;
+            break;
+          }
+        }
+      }
+    }
+
+    const k1 = trace.partitionCalls[0].returnedK;
+    const k2 = trace.partitionCalls[1].returnedK;
+    const k3 = trace.partitionCalls[2].returnedK;
+    const correct = `${k1}, ${k2}, ${k3}`;
+    const lomSeq = lomuto.partitionCalls.slice(0, 3).map((c) => c.returnedK).join(', ');
+
+    const distractors = [
+      lomSeq,
+      `${k1}, ${Math.max(0, k2 - 1)}, ${Math.max(0, k3 - 1)}`,
+      `${Math.min(arr.length - 1, k1 + 1)}, ${k2}, ${k3}`,
+      `${Math.max(0, k1 - 1)}, ${k2}, ${k3}`,
+      `${k1}, ${k3}, ${k2}`,
+      `${k1}, ${k2}, ${k3 === 0 ? 1 : k3 - 1}`,
+      `${k1}, ${k2 === 0 ? 1 : k2 - 1}, ${k3}`,
+      `${k1}, ${Math.max(0, k1 - 1)}, ${Math.max(0, k1 - 2)}`
+    ];
+
+    return buildMcQuestion(
+      {
+        id: nextId('quicksort', 'qs_seq_mc'),
+        categoryId: 'quicksort',
+        moduleId: 'm3',
+        topicId: TOPIC_MAP.quicksort,
+        title: 'Quicksort (Kap. 7.2): Folge der ersten 3 Pivot-Indizes k',
+        prompt: `Welche Folge (k₁, k₂, k₃) liefern die ersten drei Aufrufe von partition beim RWTH-Skript-Quicksort (Kap. 7.2, Hoare/Sedgewick, linke Teilfolge zuerst) auf A?`,
+        code: `A = [${arr.join(', ')}]`,
+        explanation: `RWTH-Skript (Hoare/Sedgewick): k₁ = ${k1}, k₂ = ${k2}, k₃ = ${k3}.\nLomuto hätte stattdessen (${lomSeq}) geliefert, da Lomuto die linke Teilfolge anders anordnet und damit ein anderes rechtes Pivot-Element für den Folgeaufruf erzeugt.`,
+        scriptRef: 'Skript Kap. 7.2 · S. 208–211 (OpenForum)',
+        points: 4,
+        labPreset: { lab: 'quicksort', data: { array: arr } }
+      },
+      correct,
+      distractors,
+      rng
+    );
+  }
+
+  function genHeapsortBuildHeap(rng) {
+    const ALGOS = getAlgos();
+    const useKgue = rng() < 0.25;
+    const arr = useKgue
+      ? [56, 27, 22, 95, 79, 45, 45, 96]
+      : uniqueInts(rng, randInt(rng, 6, 8), 11, 98);
+    const trace = ALGOS.heapsortTrace(arr);
+    const expectedStr = trace.heapAfterBuild.join(', ');
+
+    return {
+      id: nextId('quicksort', 'hs_build'),
+      categoryId: 'quicksort',
+      moduleId: 'm3',
+      topicId: TOPIC_MAP.heapsort,
+      title: 'Min-Heapsort (Kap. 7.3): 1-indiziertes Feld nach Heap-Aufbau',
+      type: 'text',
+      prompt: `Gegeben ist das 1-indizierte Feld A[1..${arr.length}] (A[0] bleibt unbenutzt). Wie lautet A[1..${arr.length}] unmittelbar nach der Heap-Aufbauphase (sink für k = floor(N/2) = ${Math.floor(arr.length / 2)} abwärts bis 1) beim Min-Heapsort nach Skript Kap. 7.3?`,
+      code: `A[1..${arr.length}] = [${arr.join(', ')}]   (A[0] unbenutzt)`,
+      options: null,
+      placeholder: 'z. B. 22, 27, 45, ...',
+      expected: expectedStr,
+      expectedIndex: null,
+      acceptedFormats: [trace.heapAfterBuild.join(' ')],
+      explanation: `Beim RWTH Min-Heapsort (Skript Kap. 7.3 / KGÜ 7.P.a.2) gilt für jeden Elternknoten k: A[k] <= A[2k] und A[k] <= A[2k+1]. Nach sink(A, k, ${arr.length}) für k = ${Math.floor(arr.length / 2)}..1 ergibt sich der Min-Heap A[1..${arr.length}] = [${expectedStr}].`,
+      scriptRef: 'Skript Kap. 7.3 · S. 215–226 (KGÜ 7.P.a.2)',
+      points: 5,
+      labPreset: { lab: 'heapsort', data: { array: arr } }
+    };
+  }
+
+  function genHeapsortOrderAndExtract(rng) {
+    const ALGOS = getAlgos();
+    const arr = uniqueInts(rng, randInt(rng, 6, 8), 10, 99);
+    const trace = ALGOS.heapsortTrace(arr);
+    const pos1Based = randInt(rng, 1, arr.length);
+    const expectedVal = trace.sorted[pos1Based - 1];
+
+    return {
+      id: nextId('quicksort', 'hs_sorted_pos'),
+      categoryId: 'quicksort',
+      moduleId: 'm3',
+      topicId: TOPIC_MAP.heapsort,
+      title: `Min-Heapsort (Kap. 7.3): Endposition A[${pos1Based}]`,
+      type: 'number',
+      prompt: `Das 1-indizierte Feld A[1..${arr.length}] (A[0] unbenutzt) wird mit dem Min-Heapsort aus Skript Kap. 7.3 vollständig sortiert (Wurzel A[1] wird wiederholt ans Ende A[end] getauscht). Welcher Wert steht am Ende an Position A[${pos1Based}]?`,
+      code: `A[1..${arr.length}] = [${arr.join(', ')}]`,
+      options: null,
+      placeholder: 'z. B. 95',
+      expected: String(expectedVal),
+      expectedIndex: null,
+      acceptedFormats: [],
+      explanation: `Prüfungsfalle: Da Skript Kap. 7.3 einen Min-Heap nutzt und das jeweilige Minimum A[1] ans Feldende tauscht, sortiert Min-Heapsort ABSTEIGEND!\nEndergebnis A[1..${arr.length}] = [${trace.sorted.join(', ')}]. Damit gilt A[${pos1Based}] = ${expectedVal}.`,
+      scriptRef: 'Skript Kap. 7.3 · S. 215–226',
+      points: 4,
+      labPreset: { lab: 'heapsort', data: { array: arr } }
+    };
+  }
+
+  function generateQuicksortCategory(rng, forcedSub) {
+    const fns = [
+      genQuicksortPartitionK,
+      genQuicksortArrayAfterFirst,
+      genQuicksortVsLomutoMc,
+      genHeapsortBuildHeap,
+      genHeapsortOrderAndExtract
+    ];
+    if (forcedSub === 'qs') return pick(rng, fns.slice(0, 3))(rng);
+    if (forcedSub === 'hs') return pick(rng, fns.slice(3, 5))(rng);
+    return pick(rng, fns)(rng);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Category 2: Binäre Suche & fastpow (Kap. 6) — Ground Truth via ALGOS
+  // ---------------------------------------------------------------------------
+
+  function genBinsearchComparisons(rng) {
+    const ALGOS = getAlgos();
+    const useKgue = rng() < 0.25;
+    const arr = useKgue
+      ? [2, 5, 9, 18, 23, 34, 36, 99]
+      : uniqueInts(rng, randInt(rng, 8, 12), 2, 95).sort((a, b) => a - b);
+
+    const searchMissing = rng() < 0.35;
+    let key;
+    if (searchMissing) {
+      key = pick(rng, [1, arr[0] - 1, arr[arr.length - 1] + 3, Math.floor((arr[2] + arr[3]) / 2)]);
+      if (arr.includes(key)) key = arr[arr.length - 1] + 5;
+    } else {
+      key = pick(rng, arr);
+    }
+
+    const res = ALGOS.binsearchTrace(arr, key);
+    const traceStr = res.steps
+      .map((s, idx) => `Schritt ${idx + 1}: l=${s.l}, r=${s.r} → k = floor((${s.l}+${s.r})/2) = ${s.k}, A[${s.k}] = ${s.midVal}`)
+      .join('\n');
+
+    return {
+      id: nextId('binsearch_fastpow', 'bs_cmp'),
+      categoryId: 'binsearch_fastpow',
+      moduleId: 'm3',
+      topicId: TOPIC_MAP.binsearch,
+      title: 'Binäre Suche (KGÜ 6.P.c): Anzahl Schleifendurchläufe',
+      type: 'number',
+      prompt: `Gegeben ist das sortierte 0-indizierte Feld A (Länge ${arr.length}). Wie viele Schleifendurchläufe (= Vergleiche zaehler) führt binaersuch aus KGÜ 6.P.c (k = (l + r) / 2 ganzzahlig) für gesucht = ${key} aus?`,
+      code: `Index: ${arr.map((_, i) => String(i).padStart(2, ' ')).join(' ')}\nA    : ${arr.map((v) => String(v).padStart(2, ' ')).join(' ')}\ngesucht = ${key}`,
+      options: null,
+      placeholder: 'z. B. 4',
+      expected: String(res.comparisons),
+      expectedIndex: null,
+      acceptedFormats: [],
+      explanation: `${traceStr}\nErgebnis: ${res.foundIndex >= 0 ? `gefunden an Index ${res.foundIndex}` : 'nicht gefunden (Rückgabe -1)'} nach genau ${res.comparisons} Durchläufen.`,
+      scriptRef: 'Skript Kap. 6.4 · S. 180–188 (KGÜ 6.P.c)',
+      points: 4,
+      labPreset: null
+    };
+  }
+
+  function genBinsearchMidSequence(rng) {
+    const ALGOS = getAlgos();
+    const arr = uniqueInts(rng, randInt(rng, 9, 13), 3, 98).sort((a, b) => a - b);
+    // Pick a key that yields at least 3 midpoint inspections
+    let key = arr[arr.length - 1];
+    let res = ALGOS.binsearchTrace(arr, key);
+    for (let i = 0; i < 12; i++) {
+      const cand = rng() < 0.4 ? arr[arr.length - 1] + 2 : pick(rng, arr);
+      const r = ALGOS.binsearchTrace(arr, cand);
+      if (r.steps.length >= 3) {
+        key = cand;
+        res = r;
+        break;
+      }
+    }
+    const ks = res.steps.map((s) => s.k);
+    const expectedStr = ks.join(', ');
+
+    return {
+      id: nextId('binsearch_fastpow', 'bs_mid'),
+      categoryId: 'binsearch_fastpow',
+      moduleId: 'm3',
+      topicId: TOPIC_MAP.binsearch,
+      title: 'Binäre Suche: Folge der geprüften Mitten-Indizes k',
+      type: 'text',
+      prompt: `Gib die exakte Folge der geprüften Mitten-Indizes k = (l + r) / 2 bei der binären Suche nach gesucht = ${key} in A (0-indiziert, Länge ${arr.length}) an.`,
+      code: `Index: ${arr.map((_, i) => String(i).padStart(2, ' ')).join(' ')}\nA    : ${arr.map((v) => String(v).padStart(2, ' ')).join(' ')}\ngesucht = ${key}`,
+      options: null,
+      placeholder: 'z. B. 5, 8, 9',
+      expected: expectedStr,
+      expectedIndex: null,
+      acceptedFormats: [ks.join(' ')],
+      explanation: res.steps
+        .map((s, idx) => `${idx + 1}. [l=${s.l}, r=${s.r}] → k=${s.k} (A[${s.k}]=${s.midVal})`)
+        .join(' | ') + `\nGesuchte Indexfolge: ${expectedStr}.`,
+      scriptRef: 'Skript Kap. 6.4 · S. 180–188 (KGÜ 6.P.c)',
+      points: 4,
+      labPreset: null
+    };
+  }
+
+  function genFastpowQuestion(rng) {
+    const ALGOS = getAlgos();
+    const askCalls = rng() < 0.6;
+    const base = askCalls ? pick(rng, [2, 3, 5]) : pick(rng, [2, 3]);
+    const exp = askCalls ? randInt(rng, 7, 19) : (base === 2 ? randInt(rng, 6, 11) : randInt(rng, 4, 7));
+    const res = ALGOS.fastpowTrace(base, exp);
+    const codeSnippet = Array.isArray(res.codeLines) && res.codeLines.length
+      ? res.codeLines.join('\n')
+      : `long fastpow(long b, int e) {\n  if (e == 0) return 1;\n  if (e == 1) return b;\n  if (e % 2 == 0) { long t = fastpow(b, e / 2); return t * t; }\n  return b * fastpow(b, e - 1);\n}`;
+
+    if (askCalls) {
+      const calls = typeof res.callCount === 'number' ? res.callCount : res.steps.length;
+      return {
+        id: nextId('binsearch_fastpow', 'fp_calls'),
+        categoryId: 'binsearch_fastpow',
+        moduleId: 'm3',
+        topicId: TOPIC_MAP.fastpow,
+        title: `fastpow(${base}, ${exp}): Anzahl Funktionsaufrufe`,
+        type: 'number',
+        prompt: `Betrachte die gezeigte rekursive Implementierung von fastpow nach Skript S. 178 / KGÜ 6.N.d. Wie viele Aufrufe von fastpow werden für fastpow(${base}, ${exp}) insgesamt (inklusive des Initialaufrufs) ausgeführt?`,
+        code: codeSnippet,
+        options: null,
+        placeholder: 'z. B. 6',
+        expected: String(calls),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `Für fastpow(${base}, ${exp}) halbiert jeder gerade Exponent e das Problem in O(log e). Laut exaktem Aufruf-Trace entstehen insgesamt ${calls} Aufrufe von fastpow (Ergebnis: ${res.value}).`,
+        scriptRef: 'Skript Kap. 6.3 · S. 175–179 (KGÜ 6.N.d)',
+        points: 4,
+        labPreset: null
+      };
+    }
+
+    return {
+      id: nextId('binsearch_fastpow', 'fp_val'),
+      categoryId: 'binsearch_fastpow',
+      moduleId: 'm3',
+      topicId: TOPIC_MAP.fastpow,
+      title: `fastpow(${base}, ${exp}): Ergebnis & Laufzeitklasse`,
+      type: 'number',
+      prompt: `Welchen ganzzahligen Wert liefert fastpow(${base}, ${exp}) (Exponentiation by Squaring, Skript S. 178)?`,
+      code: `fastpow(${base}, ${exp})`,
+      options: null,
+      placeholder: 'z. B. 1024',
+      expected: String(res.value),
+      expectedIndex: null,
+      acceptedFormats: [],
+      explanation: `${base}^${exp} = ${res.value}. Durch fortgesetztes Quadrieren benötigt fastpow lediglich ${res.callCount || res.steps.length} Aufrufe statt ${exp} Multiplikationen → O(log e).`,
+      scriptRef: 'Skript Kap. 6.3 · S. 175–179 (KGÜ 6.N.d)',
+      points: 2,
+      labPreset: null
+    };
+  }
+
+  function genBinsearchWorstCaseMc(rng) {
+    const ALGOS = getAlgos();
+    const n = pick(rng, [16, 32, 64, 128, 256, 512, 1024]);
+    const sorted = Array.from({ length: n }, (_, i) => i * 2 + 2);
+    // Worst case in binaersuch: missing key larger than all elements (goes right every step)
+    const res = ALGOS.binsearchTrace(sorted, n * 2 + 99);
+    const exactMax = res.comparisons; // floor(log2(n)) + 1
+
+    return buildMcQuestion(
+      {
+        id: nextId('binsearch_fastpow', 'bs_worst'),
+        categoryId: 'binsearch_fastpow',
+        moduleId: 'm3',
+        topicId: TOPIC_MAP.binsearch,
+        title: `Binäre Suche: Worst-Case bei N = ${n}`,
+        prompt: `Ein sortiertes Feld enthält genau N = ${n} Elemente. Wie viele Schleifendurchläufe (= Vergleiche) benötigt binaersuch (Skript Kap. 6.2 / KGÜ 6.P.c) im Worst Case (gesuchter Schlüssel ist größer als alle Feldelemente)?`,
+        code: `N = ${n},  while (r >= l) { zaehler++; k = (l + r) / 2; ... }`,
+        explanation: `Bei jedem Durchlauf wird der Suchbereich mindestens halbiert. Für N = ${n} gilt im Worst Case (nicht vorhanden, stets rechte Hälfte): floor(log₂(${n})) + 1 = ${Math.floor(Math.log2(n))} + 1 = ${exactMax} Durchläufe.`,
+        scriptRef: 'Skript Kap. 6.4 · S. 180–188',
+        points: 2,
+        labPreset: null
+      },
+      String(exactMax),
+      [String(exactMax - 1), String(exactMax + 1), String(n / 2), String(exactMax + 2)],
+      rng
+    );
+  }
+
+  function generateBinsearchFastpowCategory(rng) {
+    return pick(rng, [
+      genBinsearchComparisons,
+      genBinsearchMidSequence,
+      genFastpowQuestion,
+      genBinsearchWorstCaseMc
+    ])(rng);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Category 3: Zeiger, Arrays & Smart Pointer (Kap. 3–5)
+  // ---------------------------------------------------------------------------
+
+  function genPointerArithmeticValue(rng) {
+    const vals = uniqueInts(rng, 5, 4, 45);
+    const startOff = randInt(rng, 1, 2);
+    const step = randInt(rng, 1, 4 - startOff);
+    const askDiff = rng() < 0.35;
+
+    if (askDiff) {
+      const idxA = randInt(rng, 0, 1);
+      const idxB = randInt(rng, 3, 4);
+      const diff = idxB - idxA;
+      return {
+        id: nextId('pointers_memory', 'ptr_diff'),
+        categoryId: 'pointers_memory',
+        moduleId: 'm1',
+        topicId: TOPIC_MAP.pointers,
+        title: 'Zeigerdifferenz (Elemente statt Bytes)',
+        type: 'number',
+        prompt: `Gegeben ist ein int-Feld auf einem System mit sizeof(int) == 4. Welchen Wert liefert die Zeigerdifferenz (q - p)?`,
+        code: `int arr[5] = {${vals.join(', ')}};\nint *p = &arr[${idxA}];\nint *q = &arr[${idxB}];\nptrdiff_t d = q - p;`,
+        options: null,
+        placeholder: 'z. B. 3',
+        expected: String(diff),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `Zeigerarithmetik skaliert automatisch mit sizeof(T). Die Differenz q - p liefert die Anzahl der int-Elemente zwischen p und q (nicht die Byte-Differenz ${diff * 4}): ${idxB} - ${idxA} = ${diff}.`,
+        scriptRef: 'Skript Kap. 3.3 · S. 59–69 (KGÜ 5)',
+        points: 3,
+        labPreset: null
+      };
+    }
+
+    const ans = vals[startOff + step];
+    return {
+      id: nextId('pointers_memory', 'ptr_deref'),
+      categoryId: 'pointers_memory',
+      moduleId: 'm1',
+      topicId: TOPIC_MAP.pointers,
+      title: 'Zeigerarithmetik & Array-Zugriff',
+      type: 'number',
+      prompt: `Welchen Wert hat die Variable x nach Ausführung des folgenden C-Codeausschnitts?`,
+      code: `int arr[5] = {${vals.join(', ')}};\nint *p = arr + ${startOff};\nint x = *(p + ${step});`,
+      options: null,
+      placeholder: 'z. B. 27',
+      expected: String(ans),
+      expectedIndex: null,
+      acceptedFormats: [],
+      explanation: `arr zerfällt zu &arr[0]. p zeigt auf arr[${startOff}] (= ${vals[startOff]}). *(p + ${step}) entspricht arr[${startOff} + ${step}] = arr[${startOff + step}] = ${ans}.`,
+      scriptRef: 'Skript Kap. 3.3 · S. 59–69 (KGÜ 5.P.a)',
+      points: 2,
+      labPreset: null
+    };
+  }
+
+  function genSizeofDecayMc(rng) {
+    const n = pick(rng, [5, 6, 8, 10, 12]);
+    const askInsideFunc = rng() < 0.6;
+    const totalBytes = n * 4;
+
+    if (askInsideFunc) {
+      return buildMcQuestion(
+        {
+          id: nextId('pointers_memory', 'sizeof_decay'),
+          categoryId: 'pointers_memory',
+          moduleId: 'm1',
+          topicId: TOPIC_MAP.arrays_sizeof,
+          title: 'sizeof-Falle: Array als Funktionsparameter (64-Bit)',
+          prompt: `Auf einem 64-Bit-System gilt sizeof(int) == 4 und sizeof(int*) == 8. Welchen Wert gibt f(a) zurück?`,
+          code: `size_t f(int p[${n}]) {\n    return sizeof(p);\n}\nint main() {\n    int a[${n}] = {0};\n    /* f(a) wird aufgerufen */\n}`,
+          explanation: `Prüfungsfalle Array-to-Pointer-Decay: In einer Parameterliste ist int p[${n}] identisch zu int *p. sizeof(p) liefert daher die Zeigergröße (8 Byte auf 64-Bit-Systemen), NICHT die Arraygröße ${totalBytes}!`,
+          scriptRef: 'Skript Kap. 5.1 · S. 123–128',
+          points: 3,
+          labPreset: null
+        },
+        '8',
+        [String(totalBytes), String(n), '4', String(n * 8), String(n * 2)],
+        rng
+      );
+    }
+
+    return buildMcQuestion(
+      {
+        id: nextId('pointers_memory', 'sizeof_arr'),
+        categoryId: 'pointers_memory',
+        moduleId: 'm1',
+        topicId: TOPIC_MAP.arrays_sizeof,
+        title: 'sizeof(arr) vs. Elementanzahl (64-Bit)',
+        prompt: `Auf einem 64-Bit-System gilt sizeof(int) == 4 und sizeof(int*) == 8. Welchen Wert hat sizeof(a) direkt im selben Scope wie int a[${n}]?`,
+        code: `int a[${n}] = {0};\nsize_t bytes = sizeof(a);`,
+        explanation: `Direkt im Scope der Array-Deklaration zerfällt a bei sizeof(a) NICHT zum Zeiger: sizeof(a) = ${n} * sizeof(int) = ${n} * 4 = ${totalBytes} Byte.`,
+        scriptRef: 'Skript Kap. 5.1 · S. 123–128',
+        points: 2,
+        labPreset: null
+      },
+      String(totalBytes),
+      ['8', String(n), '4', String(n * 8), String(n * 2)],
+      rng
+    );
+  }
+
+  function genPointerDeclTrapMc(rng) {
+    const bank = [
+      {
+        tag: 'decl_pq',
+        title: 'Zeiger-Deklarationsfalle: int* p, q;',
+        prompt: 'Welche Datentypen haben p und q nach der C/C++-Deklaration unten?',
+        code: 'int* p, q;',
+        correct: 'p ist ein Zeiger auf int (int*), q ist ein normaler int',
+        distractors: [
+          'Sowohl p als auch q sind Zeiger auf int (int*)',
+          'p ist ein normaler int, q ist ein Zeiger auf int (int*)',
+          'Die Zeile erzeugt immer einen Compilerfehler'
+        ],
+        explanation: 'Der Dereferenzierungsstern * bindet in der Deklarationsgrammatik an den Variablennamen, nicht an den Basistyp: int* p, q; bedeutet int (*p), q; — nur p ist ein Zeiger!',
+        scriptRef: 'Skript Kap. 3.3 · S. 59–64'
+      },
+      {
+        tag: 'const_ptr',
+        title: 'const int* p vs. int* const p',
+        prompt: 'Welche Operation ist bei der folgenden Deklaration NICHT erlaubt (Compilerfehler)?',
+        code: 'int a = 1, b = 2;\nconst int* p = &a;',
+        correct: '*p = 5; (Wert über p verändern)',
+        distractors: [
+          'p = &b; (Zeiger auf b umbiegen)',
+          'int x = *p; (Wert über p lesen)',
+          'a = 5; (a direkt ändern)'
+        ],
+        explanation: 'const int* p (Pointer to const int) verbietet das Schreiben über *p. Der Zeiger p selbst darf jedoch auf eine andere Adresse (&b) umgebogen werden, und a selbst ist nicht const.',
+        scriptRef: 'Skript Kap. 3.3 · S. 62–66'
+      },
+      {
+        tag: 'struct_arrow',
+        title: 'struct-Zugriff über Zeiger: -> vs. .',
+        prompt: 'Gegeben ist struct Punkt { int x; int y; }; und Punkt *p = &pt;. Welcher Ausdruck ist äquivalent zu p->x?',
+        code: 'struct Punkt { int x; int y; };\nstruct Punkt pt = {3, 4};\nstruct Punkt *p = &pt;',
+        correct: '(*p).x',
+        distractors: [
+          '*p.x',
+          '&(p.x)',
+          'p.*x'
+        ],
+        explanation: 'Der Punktoperator . hat höhere Präzedenz als *. Daher wäre *p.x gleichbedeutend mit *(p.x) (ungültig). Korrekt geklammert lautet es (*p).x — abgekürzt als p->x.',
+        scriptRef: 'Skript Kap. 5.2 · S. 133–138 (KGÜ 4.P.c)'
+      }
+    ];
+    const item = pick(rng, bank);
+    return buildMcQuestion(
+      {
+        id: nextId('pointers_memory', item.tag),
+        categoryId: 'pointers_memory',
+        moduleId: 'm1',
+        topicId: item.tag === 'struct_arrow' ? TOPIC_MAP.struct_arrow : TOPIC_MAP.pointers,
+        title: item.title,
+        prompt: item.prompt,
+        code: item.code,
+        explanation: item.explanation,
+        scriptRef: item.scriptRef,
+        points: 2,
+        labPreset: null
+      },
+      item.correct,
+      item.distractors,
+      rng
+    );
+  }
+
+  function genCallBySwap(rng) {
+    const a0 = randInt(rng, 3, 15);
+    const b0 = randInt(rng, 20, 45);
+    const variant = pick(rng, ['value', 'ptr', 'mixed']);
+
+    if (variant === 'value') {
+      return {
+        id: nextId('pointers_memory', 'cbv_swap'),
+        categoryId: 'pointers_memory',
+        moduleId: 'm1',
+        topicId: TOPIC_MAP.pointers,
+        title: 'Call-by-Value Falle bei swap (KGÜ 4.P.a)',
+        type: 'number',
+        prompt: 'Welchen Wert hat a in main() direkt nach dem Aufruf swap_bad(a, b)?',
+        code: `void swap_bad(int x, int y) {\n    int tmp = x; x = y; y = tmp;\n}\nint main() {\n    int a = ${a0}, b = ${b0};\n    swap_bad(a, b);\n    /* Wert von a? */\n}`,
+        options: null,
+        placeholder: `z. B. ${a0}`,
+        expected: String(a0),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `swap_bad übernimmt x und y per Call-by-Value (Kopien). Der Tausch betrifft nur die lokalen Kopien — a in main() bleibt unverändert ${a0}. Für einen echten Tausch in C braucht man int *x, int *y (oder int &x, int &y in C++).`,
+        scriptRef: 'Skript Kap. 4.1–4.2 · S. 104–113 (KGÜ 4.P.a)',
+        points: 3,
+        labPreset: null
+      };
+    }
+
+    const inc = randInt(rng, 2, 7);
+    const expected = variant === 'ptr' ? a0 + inc : b0;
+    const code = variant === 'ptr'
+      ? `void add_val(int x)  { x += ${inc}; }\nvoid add_ptr(int *p) { *p += ${inc}; }\nint main() {\n    int a = ${a0};\n    add_val(a);\n    add_ptr(&a);\n    /* Wert von a? */\n}`
+      : `void swap_ptr(int *x, int *y) {\n    int tmp = *x; *x = *y; *y = tmp;\n}\nint main() {\n    int a = ${a0}, b = ${b0};\n    swap_ptr(&a, &b);\n    /* Wert von a? */\n}`;
+
+    return {
+      id: nextId('pointers_memory', `cb_${variant}`),
+      categoryId: 'pointers_memory',
+      moduleId: 'm1',
+      topicId: TOPIC_MAP.pointers,
+      title: 'Call-by-Value vs. Zeigerübergabe (KGÜ 4.P.a/b)',
+      type: 'number',
+      prompt: 'Welchen Wert hat die Variable a in main() am Ende des Codeausschnitts?',
+      code,
+      options: null,
+      placeholder: 'z. B. 12',
+      expected: String(expected),
+      expectedIndex: null,
+      acceptedFormats: [],
+      explanation: variant === 'ptr'
+        ? `add_val(a) arbeitet nur auf einer Kopie (a bleibt ${a0}). add_ptr(&a) dereferenziert die Adresse von a und erhöht a auf ${a0} + ${inc} = ${expected}.`
+        : `swap_ptr(&a, &b) tauscht über dereferenzierte Zeiger die Werte von a und b direkt im Speicher. Damit erhält a den vorherigen Wert von b: ${b0}.`,
+      scriptRef: 'Skript Kap. 4.2 · S. 112–114 (KGÜ 4.P.a/b)',
+      points: 3,
+      labPreset: null
+    };
+  }
+
+  function genSmartPointerMc(rng) {
+    const bank = [
+      {
+        tag: 'sp_unique',
+        title: 'Smart Pointer: std::unique_ptr Eigentümerschaft',
+        prompt: 'Warum kompiliert die Zeile `auto p2 = p1;` bei einem `std::unique_ptr<int> p1` NICHT, und wie wird der Besitz korrekt übertragen?',
+        code: 'auto p1 = std::make_unique<int>(42);\n// auto p2 = p1;  // Fehler!',
+        correct: 'unique_ptr erlaubt exklusive Eigentümerschaft (kein Kopierkonstruktor); Übertragung erfolgt per std::move(p1)',
+        distractors: [
+          'make_unique legt das Objekt auf dem Stack statt auf dem Heap an',
+          'unique_ptr darf erst nach manuellem Aufruf von delete p1 kopiert werden',
+          'auto kann den Typ von unique_ptr nicht deduzieren; explizite Typangabe löst das Problem'
+        ],
+        explanation: 'std::unique_ptr garantiert genau einen Eigentümer (deleted copy constructor). Mit `auto p2 = std::move(p1);` wird der Besitz verschoben und `p1` wird zu `nullptr`.',
+        scriptRef: 'Skript Kap. 3.3 · S. 70–73'
+      },
+      {
+        tag: 'sp_weak',
+        title: 'Smart Pointer: Zyklische Referenzen & std::weak_ptr',
+        prompt: 'Zwei Knoten halten jeweils einen std::shared_ptr aufeinander (Zyklus). Welches Problem tritt beim Verlassen des Scopes auf und wie wird es gelöst?',
+        code: 'struct Node {\n    std::shared_ptr<Node> next;\n};',
+        correct: 'Referenzzähler fallen nie auf 0 (Memory Leak); Lösung: Rückverweis als std::weak_ptr modellieren',
+        distractors: [
+          'Double-Free-Absturz, da beide Destruktoren denselben Speicher doppelt freigeben',
+          'Compilerfehler, weil shared_ptr keine rekursiven Strukturen erlaubt',
+          'Kein Problem, da der C++-Garbage-Collector Zyklen automatisch auflöst'
+        ],
+        explanation: 'std::shared_ptr nutzt Referenzzählung ohne Zykluserkennung. Halten sich zwei Objekte gegenseitig stark, bleibt use_count >= 1 → Speicherleck. Ein std::weak_ptr erhöht den starken Zähler nicht und bricht den Zyklus.',
+        scriptRef: 'Skript Kap. 3.3 · S. 70–73'
+      },
+      {
+        tag: 'heap_delete',
+        title: 'Dynamischer Speicher: new[] vs. delete[]',
+        prompt: 'Welcher Freigabeaufruf passt korrekt zu `int* arr = new int[100];` in C++?',
+        code: 'int* arr = new int[100];',
+        correct: 'delete[] arr;',
+        distractors: [
+          'delete arr;',
+          'free(arr);',
+          'delete arr[100];'
+        ],
+        explanation: 'Allokationen mit `new[]` MÜSSEN zwingend mit `delete[]` freigegeben werden. `delete arr` oder `free(arr)` führt zu undefiniertem Verhalten.',
+        scriptRef: 'Skript Kap. 3.3 · S. 66–73'
+      }
+    ];
+    const item = pick(rng, bank);
+    return buildMcQuestion(
+      {
+        id: nextId('pointers_memory', item.tag),
+        categoryId: 'pointers_memory',
+        moduleId: 'm1',
+        topicId: TOPIC_MAP.smart_ptr,
+        title: item.title,
+        prompt: item.prompt,
+        code: item.code,
+        explanation: item.explanation,
+        scriptRef: item.scriptRef,
+        points: 3,
+        labPreset: null
+      },
+      item.correct,
+      item.distractors,
+      rng
+    );
+  }
+
+  function generatePointersMemoryCategory(rng) {
+    return pick(rng, [
+      genPointerArithmeticValue,
+      genSizeofDecayMc,
+      genPointerDeclTrapMc,
+      genCallBySwap,
+      genSmartPointerMc
+    ])(rng);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Category 4: Bit-Ops, 2er-Komplement & Präprozessor (Kap. 3) — via ALGOS
+  // ---------------------------------------------------------------------------
+
+  function genTwoCompInspect(rng) {
+    const ALGOS = getAlgos();
+    const val = -randInt(rng, 7, 118);
+    const info = ALGOS.bitInspect(val, 1, '&', 0x0f);
+    const binStr = info.bin || formatBin8(val);
+    const grouped = binStr.length === 8 ? `${binStr.slice(0, 4)} ${binStr.slice(4)}` : binStr;
+
+    return {
+      id: nextId('bits_control', 'twocomp_dec'),
+      categoryId: 'bits_control',
+      moduleId: 'm1',
+      topicId: TOPIC_MAP.bits_2comp,
+      title: '8-Bit 2er-Komplement: Binär → signed char (Dezimal)',
+      type: 'number',
+      prompt: `Welchen Dezimalwert repräsentiert das 8-Bit-Muster ${grouped}₂ (Hex: ${info.hex}) im 2er-Komplement (signed char)?`,
+      code: `Bitmuster (8 Bit): ${grouped}  (= ${info.hex}, unsigned = ${info.unsigned})`,
+      options: null,
+      placeholder: 'z. B. -42',
+      expected: String(info.signed),
+      expectedIndex: null,
+      acceptedFormats: [],
+      explanation: `Das höchstwertige Bit (Bit 7) ist 1 → negativer Wert. Im 8-Bit 2er-Komplement gilt: signed = unsigned − 256 = ${info.unsigned} − 256 = ${info.signed} (2er-Komplement-Negation ~x + 1 ergibt ${info.twosComplement.signed}).`,
+      scriptRef: 'Skript Kap. 3.1–3.2 · S. 47–58',
+      points: 3,
+      labPreset: { lab: 'bits', data: { val, shift: 1, op: '&', valB: 0x0f } }
+    };
+  }
+
+  function genBitShiftTrap(rng) {
+    const ALGOS = getAlgos();
+    const val = pick(rng, [-64, -48, -32, -80, -96, -112, -24, -40, -100, -120]);
+    const shift = pick(rng, [1, 2, 3]);
+    const info = ALGOS.bitInspect(val, shift, '&', 0x0f);
+    const askArithmetic = rng() < 0.55;
+
+    const arithVal = info.arithmeticRightShift.signed;
+    const logicVal = info.logicalRightShift.unsigned;
+    const binGrouped = formatBin8Grouped(info.unsigned);
+
+    if (askArithmetic) {
+      return {
+        id: nextId('bits_control', 'shift_arith'),
+        categoryId: 'bits_control',
+        moduleId: 'm1',
+        topicId: TOPIC_MAP.bits_ops,
+        title: `Arithmetischer Rechtsshift (signed char >> ${shift})`,
+        type: 'number',
+        prompt: `Eine 8-Bit-Variable signed char x hat den Wert ${val} (Bitmuster ${binGrouped}₂). Welchen Dezimalwert ergibt der arithmetische Rechtsshift (signed char)(x >> ${shift})?`,
+        code: `signed char x = ${val};   // ${binGrouped}_2 (${info.hex})\nsigned char y = x >> ${shift};`,
+        options: null,
+        placeholder: 'z. B. -16',
+        expected: String(arithVal),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `Beim arithmetischen Rechtsshift von signed char wird das Vorzeichenbit (hier 1) links nachgezogen: ${binGrouped}₂ >> ${shift} = ${formatBin8Grouped(info.arithmeticRightShift.unsigned)}₂ = ${arithVal}.\n(Zum Vergleich: logischer Shift auf unsigned char ${info.unsigned} >>> ${shift} würde ${logicVal} ergeben!)`,
+        scriptRef: 'Skript Kap. 3.4 · S. 74–80 (KGÜ 3.N.a)',
+        points: 3,
+        labPreset: { lab: 'bits', data: { val, shift, op: '&', valB: 0x0f } }
+      };
+    }
+
+    return {
+      id: nextId('bits_control', 'shift_logic'),
+      categoryId: 'bits_control',
+      moduleId: 'm1',
+      topicId: TOPIC_MAP.bits_ops,
+      title: `Logischer Rechtsshift (unsigned char >> ${shift})`,
+      type: 'number',
+      prompt: `Eine 8-Bit-Variable unsigned char u hat dasselbe Bitmuster wie signed char ${val}, also ${binGrouped}₂ (= ${info.unsigned}). Welchen Dezimalwert ergibt der logische Rechtsshift u >> ${shift}?`,
+      code: `unsigned char u = ${info.unsigned}; // ${binGrouped}_2 (${info.hex})\nunsigned char y = u >> ${shift};`,
+      options: null,
+      placeholder: 'z. B. 48',
+      expected: String(logicVal),
+      expectedIndex: null,
+      acceptedFormats: [],
+      explanation: `Beim logischen Rechtsshift (unsigned char) werden links stets Nullen nachgezogen: ${binGrouped}₂ >>> ${shift} = ${formatBin8Grouped(logicVal)}₂ = ${logicVal} (= floor(${info.unsigned} / ${1 << shift})).\n(Arithmetisch auf signed char ${val} ergäbe stattdessen ${arithVal}.)`,
+      scriptRef: 'Skript Kap. 3.4 · S. 74–80 (KGÜ 3.N.a)',
+      points: 3,
+      labPreset: { lab: 'bits', data: { val, shift, op: '&', valB: 0x0f } }
+    };
+  }
+
+  function genBitwiseHexOp(rng) {
+    const ALGOS = getAlgos();
+    const valA = randInt(rng, 0x20, 0xf5);
+    const valB = pick(rng, [0x0f, 0xf0, 0x3c, 0x55, 0xaa, 0x0c, 0xc3, 0x1f]);
+    const op = pick(rng, ['&', '|', '^']);
+    const info = ALGOS.bitInspect(valA, 1, op, valB);
+    const resByte = info.bitwise.unsigned;
+    const expectedHex = info.bitwise.hex;
+    const opName = op === '&' ? 'bitweises UND (&)' : op === '|' ? 'bitweises ODER (|)' : 'bitweises XOR (^)';
+
+    return {
+      id: nextId('bits_control', 'bit_hex'),
+      categoryId: 'bits_control',
+      moduleId: 'm1',
+      topicId: TOPIC_MAP.bits_ops,
+      title: `8-Bit ${opName} in Hexadezimal`,
+      type: 'text',
+      prompt: `Berechne das Ergebnis der 8-Bit-Operation ${info.hex} ${op} ${info.operandB.hex} und gib es als Hexadezimalzahl an (z. B. 0x0F oder 0F).`,
+      code: `BYTE a = ${info.hex}; // ${formatBin8Grouped(valA)}\nBYTE b = ${info.operandB.hex}; // ${formatBin8Grouped(valB)}\nBYTE r = a ${op} b;`,
+      options: null,
+      placeholder: 'z. B. 0x05',
+      expected: expectedHex,
+      expectedIndex: null,
+      acceptedFormats: [expectedHex.slice(2), info.bitwise.bin],
+      explanation: `Bitweise Rechnung:\n  ${formatBin8Grouped(valA)} (${info.hex})\n${op} ${formatBin8Grouped(valB)} (${info.operandB.hex})\n= ${formatBin8Grouped(resByte)} = ${expectedHex} (dezimal ${resByte}).`,
+      scriptRef: 'Skript Kap. 3.4 · S. 74–80 (KGÜ 3.N.b / 5.N.d)',
+      points: 3,
+      labPreset: { lab: 'bits', data: { val: valA, shift: 1, op, valB } }
+    };
+  }
+
+  function genBitMaskMc(rng) {
+    const bit = randInt(rng, 1, 6);
+    const task = pick(rng, ['set', 'clear', 'toggle', 'check']);
+    const mask = `(1u << ${bit})`;
+
+    if (task === 'set') {
+      return buildMcQuestion(
+        {
+          id: nextId('bits_control', 'mask_set'),
+          categoryId: 'bits_control',
+          moduleId: 'm1',
+          topicId: TOPIC_MAP.bits_ops,
+          title: `Bitmanipulation (KGÜ 5.N.d): Bit ${bit} setzen`,
+          prompt: `Welcher C-Ausdruck setzt gezielt Bit ${bit} (0-basiert von rechts) im Byte val auf 1, ohne andere Bits zu verändern?`,
+          code: `unsigned char val = ...; // Bit ${bit} soll auf 1 gesetzt werden`,
+          explanation: `Bitweises ODER mit der Maske ${mask} setzt genau Bit ${bit} auf 1 und lässt alle übrigen Bits (mit 0 verknüpft) unverändert.`,
+          scriptRef: 'Skript Kap. 3.3 · S. 73 (KGÜ 5.N.d)',
+          points: 2,
+          labPreset: { lab: 'bits', data: { val: 0x00, shift: bit, op: '|', valB: 1 << bit } }
+        },
+        `val |= ${mask};`,
+        [`val &= ${mask};`, `val &= ~${mask};`, `val ^= ~${mask};`],
+        rng
+      );
+    }
+
+    if (task === 'clear') {
+      return buildMcQuestion(
+        {
+          id: nextId('bits_control', 'mask_clear'),
+          categoryId: 'bits_control',
+          moduleId: 'm1',
+          topicId: TOPIC_MAP.bits_ops,
+          title: `Bitmanipulation (KGÜ 5.N.d): Bit ${bit} löschen`,
+          prompt: `Welcher C-Ausdruck löscht gezielt Bit ${bit} (setzt es auf 0) im Byte val, ohne andere Bits zu verändern?`,
+          code: `unsigned char val = ...; // Bit ${bit} soll auf 0 gesetzt werden`,
+          explanation: `Die invertierte Maske ~${mask} hat überall 1en und nur an Position ${bit} eine 0. Bitweises UND löscht genau dieses Bit.`,
+          scriptRef: 'Skript Kap. 3.3 · S. 73 (KGÜ 5.N.d)',
+          points: 2,
+          labPreset: { lab: 'bits', data: { val: 0xff, shift: bit, op: '&', valB: (~(1 << bit)) & 0xff } }
+        },
+        `val &= ~${mask};`,
+        [`val &= ${mask};`, `val |= ~${mask};`, `val ^= ${mask};`],
+        rng
+      );
+    }
+
+    if (task === 'toggle') {
+      return buildMcQuestion(
+        {
+          id: nextId('bits_control', 'mask_toggle'),
+          categoryId: 'bits_control',
+          moduleId: 'm1',
+          topicId: TOPIC_MAP.bits_ops,
+          title: `Bitmanipulation: Bit ${bit} invertieren (Toggeln)`,
+          prompt: `Welcher C-Ausdruck kippt (invertiert) gezielt Bit ${bit} im Byte val und lässt alle anderen Bits unverändert?`,
+          code: `unsigned char val = ...; // Bit ${bit} kippen`,
+          explanation: `XOR mit 1 invertiert ein Bit, XOR mit 0 erhält es unverändert. Daher kippt val ^= ${mask} exakt Bit ${bit}.`,
+          scriptRef: 'Skript Kap. 3.3 · S. 73',
+          points: 2,
+          labPreset: { lab: 'bits', data: { val: 0x24, shift: bit, op: '^', valB: 1 << bit } }
+        },
+        `val ^= ${mask};`,
+        [`val |= ${mask};`, `val &= ~${mask};`, `val = ~val & ${mask};`],
+        rng
+      );
+    }
+
+    return buildMcQuestion(
+      {
+        id: nextId('bits_control', 'mask_check'),
+        categoryId: 'bits_control',
+        moduleId: 'm1',
+        topicId: TOPIC_MAP.bits_ops,
+        title: `Bitmanipulation (KGÜ 5.N.d): Bit ${bit} prüfen`,
+        prompt: `Welcher Ausdruck liefert genau dann 1 (wahr), wenn Bit ${bit} in val gesetzt ist, und sonst 0?`,
+        code: `unsigned char val = ...; // Bit_Check(val, ${bit})`,
+        explanation: `(val >> ${bit}) & 1u schiebt Bit ${bit} an Position 0 und blendet alle höheren Bits mit & 1u aus — das Ergebnis ist exakt 0 oder 1.`,
+        scriptRef: 'Skript Kap. 3.3 · S. 73 (KGÜ 5.N.d)',
+        points: 2,
+        labPreset: { lab: 'bits', data: { val: 0x35, shift: bit, op: '&', valB: 1 << bit } }
+      },
+      `(val >> ${bit}) & 1u`,
+      [`(val << ${bit}) & 1u`, `(val | (1u << ${bit}))`, `val && (1u << ${bit})`],
+      rng
+    );
+  }
+
+  function genPreprocessorMacro(rng) {
+    const variant = pick(rng, ['mul', 'double', 'assign_trap']);
+    if (variant === 'mul') {
+      const a = randInt(rng, 2, 5);
+      const b = randInt(rng, 2, 5);
+      const c = randInt(rng, 2, 5);
+      const d = randInt(rng, 1, 4);
+      // MUL(a + b, c + d) -> a + b * c + d
+      const result = a + b * c + d;
+      const intended = (a + b) * (c + d);
+      return {
+        id: nextId('bits_control', 'macro_mul'),
+        categoryId: 'bits_control',
+        moduleId: 'm1',
+        topicId: TOPIC_MAP.preprocessor,
+        title: 'Präprozessor-Makro ohne Klammern (#define)',
+        type: 'number',
+        prompt: 'Welchen Wert erhält die Variable res nach der reinen Textersetzung durch den C-Präprozessor?',
+        code: `#define MUL(x, y) x * y\n\nint res = MUL(${a} + ${b}, ${c} + ${d});`,
+        options: null,
+        placeholder: `z. B. ${result}`,
+        expected: String(result),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `Der Präprozessor ersetzt rein textuell ohne Klammern: MUL(${a} + ${b}, ${c} + ${d}) → ${a} + ${b} * ${c} + ${d} = ${a} + ${b * c} + ${d} = ${result} (NICHT (${a}+${b})*(${c}+${d}) = ${intended}!). Korrekt wäre #define MUL(x, y) ((x) * (y)).`,
+        scriptRef: 'Skript Kap. 4.6 · S. 120–122 (KGÜ 3.V.b)',
+        points: 3,
+        labPreset: null
+      };
+    }
+
+    if (variant === 'double') {
+      const k = randInt(rng, 2, 6);
+      const m = randInt(rng, 2, 5);
+      // m * DOUBLE(k) -> m * k + k
+      const result = m * k + k;
+      return {
+        id: nextId('bits_control', 'macro_dbl'),
+        categoryId: 'bits_control',
+        moduleId: 'm1',
+        topicId: TOPIC_MAP.preprocessor,
+        title: 'Präprozessor-Makro: fehlende Außenklammer',
+        type: 'number',
+        prompt: 'Welchen Wert erhält res nach Expansion des Makros DOUBLE(x)?',
+        code: `#define DOUBLE(x) x + x\n\nint res = ${m} * DOUBLE(${k});`,
+        options: null,
+        placeholder: `z. B. ${result}`,
+        expected: String(result),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `Textersetzung: ${m} * DOUBLE(${k}) → ${m} * ${k} + ${k} = ${m * k} + ${k} = ${result} (statt ${m * 2 * k}!). Auch der Gesamtausdruck im Makro muss geklammert werden: ((x) + (x)).`,
+        scriptRef: 'Skript Kap. 4.6 · S. 120–122 (KGÜ 3.V.b)',
+        points: 3,
+        labPreset: null
+      };
+    }
+
+    const v = randInt(rng, 2, 8);
+    return {
+      id: nextId('bits_control', 'if_assign'),
+      categoryId: 'bits_control',
+      moduleId: 'm1',
+      topicId: TOPIC_MAP.control_flow,
+      title: 'Kontrollfluss-Falle: if (a = b) statt ==',
+      type: 'number',
+      prompt: 'Achte genau auf die Bedingung im if! Welchen Wert hat out am Ende?',
+      code: `int a = 0, b = ${v}, out = 1;\nif (a = b) {\n    out = a + 10;\n}`,
+      options: null,
+      placeholder: `z. B. ${v + 10}`,
+      expected: String(v + 10),
+      expectedIndex: null,
+      acceptedFormats: [],
+      explanation: `In if (a = b) steht eine Zuweisung (=), kein Vergleich (==)! Zuerst wird a auf ${v} gesetzt; der Gesamtausdruck liefert ${v} != 0 (wahr), sodass out = ${v} + 10 = ${v + 10} ausgeführt wird.`,
+      scriptRef: 'Skript Kap. 3.5 · S. 81–84 (KGÜ 3.P.b)',
+      points: 2,
+      labPreset: null
+    };
+  }
+
+  function generateBitsControlCategory(rng) {
+    return pick(rng, [
+      genTwoCompInspect,
+      genBitShiftTrap,
+      genBitwiseHexOp,
+      genBitMaskMc,
+      genPreprocessorMacro
+    ])(rng);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Category 5: O-Notation & Komplexitätsklassen (Kap. 6–7)
+  // ---------------------------------------------------------------------------
+
+  function genBigORules(rng) {
+    const a = randInt(rng, 2, 9);
+    const b = randInt(rng, 3, 25);
+    const c = randInt(rng, 5, 50);
+    const templates = [
+      {
+        expr: `T(n) = ${a}n² + ${b}n·log₂(n) + ${c}n + 17`,
+        expected: 'O(n^2)',
+        distractors: ['O(n log n)', 'O(n^3)', 'O(n)'],
+        why: `Der quadratische Term ${a}n² dominiert für n → ∞ alle niedergradigen Terme (n log n, n, Konstanten); der konstante Faktor ${a} entfällt.`
+      },
+      {
+        expr: `T(n) = ${a}n·log₂(n) + ${b}n + ${c}·log₂(n)`,
+        expected: 'O(n log n)',
+        distractors: ['O(n^2)', 'O(n)', 'O(log n)'],
+        why: `n·log₂(n) wächst schneller als n und log₂(n), aber langsamer als n².`
+      },
+      {
+        expr: `T(n) = ${a}·2ⁿ + ${b}n³ + ${c}n²`,
+        expected: 'O(2^n)',
+        distractors: ['O(n^3)', 'O(n!)', 'O(n^2)'],
+        why: 'Exponentielles Wachstum 2ⁿ dominiert jedes Polynom (auch n³) für hinreichend große n.'
+      },
+      {
+        expr: `T(n) = ${a}·log₂(n) + ${b}·log₁₀(n) + ${c}`,
+        expected: 'O(log n)',
+        distractors: ['O(1)', 'O(n)', 'O(n log n)'],
+        why: 'Logarithmen verschiedener Basen unterscheiden sich nur um einen konstanten Faktor (Basiswechselformel) und fallen alle in O(log n).'
+      },
+      {
+        expr: `T(n) = (${a}n + ${b}) · (${c}n² + 4)`,
+        expected: 'O(n^3)',
+        distractors: ['O(n^2)', 'O(n^4)', 'O(n log n)'],
+        why: `Ausmultipliziert lautet der führende Term ${a * c}n³ → O(n³).`
+      }
+    ];
+
+    const t = pick(rng, templates);
+    if (rng() < 0.45) {
+      return {
+        id: nextId('complexity', 'o_text'),
+        categoryId: 'complexity',
+        moduleId: 'm3',
+        topicId: TOPIC_MAP.complexity_o,
+        title: 'O-Notation: Engste asymptotische Klasse (KGÜ 6.P.a)',
+        type: 'text',
+        prompt: 'Bestimme die engste asymptotische Aufwandsabschätzung in O-Notation für die gegebene Laufzeitfunktion T(n).',
+        code: t.expr,
+        options: null,
+        placeholder: 'z. B. O(n^2) oder O(n log n)',
+        expected: t.expected,
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `${t.why} Ergebnis: ${t.expected}.`,
+        scriptRef: 'Skript Kap. 6.1–6.2 · S. 159–174 (KGÜ 6.P.a)',
+        points: 2,
+        labPreset: null
+      };
+    }
+
+    return buildMcQuestion(
+      {
+        id: nextId('complexity', 'o_mc'),
+        categoryId: 'complexity',
+        moduleId: 'm3',
+        topicId: TOPIC_MAP.complexity_o,
+        title: 'O-Notation Rechenregeln (KGÜ 6.P.a)',
+        prompt: 'Welche engste Komplexitätsklasse beschreibt die gegebene Laufzeitfunktion T(n)?',
+        code: t.expr,
+        explanation: `${t.why} Damit gilt T(n) ∈ ${t.expected}.`,
+        scriptRef: 'Skript Kap. 6.1–6.2 · S. 159–174 (KGÜ 6.P.a)',
+        points: 2,
+        labPreset: null
+      },
+      t.expected,
+      t.distractors,
+      rng
+    );
+  }
+
+  function genBigOProofCN0(rng) {
+    const askC = rng() < 0.55;
+    if (askC) {
+      const a = randInt(rng, 2, 6);
+      const b = randInt(rng, 2, 8);
+      const d = randInt(rng, 1, 7);
+      const minC = a + b + d;
+      return {
+        id: nextId('complexity', 'proof_c'),
+        categoryId: 'complexity',
+        moduleId: 'm3',
+        topicId: TOPIC_MAP.complexity_o,
+        title: 'O-Beweis: Kleinste Konstante c bei n₀ = 1 (KGÜ 6.P.b)',
+        type: 'number',
+        prompt: `Für den Nachweis f(n) ∈ O(n²) wird n₀ = 1 gewählt. Welcher kleinste ganzzahlige Faktor c erfüllt f(n) ≤ c · n² für ALLE n ≥ 1?`,
+        code: `f(n) = ${a}n² + ${b}n + ${d},   g(n) = n²,   n₀ = 1`,
+        options: null,
+        placeholder: `z. B. ${minC}`,
+        expected: String(minC),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `Division durch n² liefert f(n)/n² = ${a} + ${b}/n + ${d}/n². Für n ≥ 1 ist dieser Ausdruck streng monoton fallend und nimmt sein Maximum bei n = 1 an: ${a} + ${b} + ${d} = ${minC}. Daher ist c = ${minC} die kleinste ganzzahlige Konstante für n₀ = 1.`,
+        scriptRef: 'Skript Kap. 6.1–6.2 · S. 159–174 (KGÜ 6.P.b)',
+        points: 4,
+        labPreset: null
+      };
+    }
+
+    const k = randInt(rng, 4, 15);
+    return {
+      id: nextId('complexity', 'proof_n0'),
+      categoryId: 'complexity',
+      moduleId: 'm3',
+      topicId: TOPIC_MAP.complexity_o,
+      title: 'O-Beweis: Kleinstes n₀ bei gegebenem c (KGÜ 6.P.b)',
+      type: 'number',
+      prompt: `Für f(n) = n² + ${k}n und g(n) = n² wird c = 2 fest vorgegeben. Welches kleinste ganzzahlige n₀ ≥ 1 erfüllt f(n) ≤ 2 · n² für alle n ≥ n₀?`,
+      code: `n² + ${k}n ≤ 2 · n²   für alle n ≥ n₀`,
+      options: null,
+      placeholder: `z. B. ${k}`,
+      expected: String(k),
+      expectedIndex: null,
+      acceptedFormats: [],
+      explanation: `Umformen: n² + ${k}n ≤ 2n² ⇔ ${k}n ≤ n². Für n > 0 durch n teilen: ${k} ≤ n. Das kleinste ganzzahlige n₀ ist somit n₀ = ${k}.`,
+      scriptRef: 'Skript Kap. 6.3 · S. 181–185 (KGÜ 6.P.b)',
+      points: 3,
+      labPreset: null
+    };
+  }
+
+  function genNestedLoopComplexity(rng) {
+    const patterns = [
+      {
+        tag: 'loop_tri',
+        code: 'for (int i = 0; i < n; i++) {\n    for (int j = i; j < n; j++) {\n        sum += i + j;\n    }\n}',
+        expected: 'O(n^2)',
+        distractors: ['O(n log n)', 'O(n)', 'O(n^3)'],
+        explanation: 'Die innere Schleife läuft n + (n-1) + … + 1 = n(n+1)/2 = 0.5n² + 0.5n Mal → O(n²).'
+      },
+      {
+        tag: 'loop_log',
+        code: 'for (int i = 1; i < n; i *= 2) {\n    count++;\n}',
+        expected: 'O(log n)',
+        distractors: ['O(n)', 'O(1)', 'O(n log n)'],
+        explanation: 'i verdoppelt sich in jeder Iteration (1, 2, 4, …, 2ᵏ < n) → genau ceil(log₂ n) Durchläufe → O(log n).'
+      },
+      {
+        tag: 'loop_nlogn',
+        code: 'for (int i = 0; i < n; i++) {\n    for (int j = 1; j < n; j *= 2) {\n        count++;\n    }\n}',
+        expected: 'O(n log n)',
+        distractors: ['O(n^2)', 'O(n)', 'O(log n)'],
+        explanation: 'Äußere Schleife: n Durchläufe. Innere Schleife verdoppelt j → O(log n) je äußerer Iteration. Produkt: O(n log n).'
+      },
+      {
+        tag: 'loop_const_inner',
+        code: 'for (int i = 0; i < n; i++) {\n    for (int j = 0; j < 256; j++) {\n        sum += j;\n    }\n}',
+        expected: 'O(n)',
+        distractors: ['O(n^2)', 'O(1)', 'O(n log n)'],
+        explanation: 'Die innere Schleife hat eine konstante Obergrenze (256, unabhängig von n). 256 · n ∈ O(n)!'
+      },
+      {
+        tag: 'loop_sqrt',
+        code: 'for (int i = 1; i * i <= n; i++) {\n    sum += i;\n}',
+        expected: 'O(sqrt(n))',
+        distractors: ['O(log n)', 'O(n)', 'O(n^2)'],
+        explanation: 'Die Abbruchbedingung i * i <= n entspricht i <= √n → genau floor(√n) Durchläufe → O(sqrt(n)).'
+      }
+    ];
+    const p = pick(rng, patterns);
+    return buildMcQuestion(
+      {
+        id: nextId('complexity', p.tag),
+        categoryId: 'complexity',
+        moduleId: 'm3',
+        topicId: TOPIC_MAP.complexity_o,
+        title: 'Laufzeitanalyse: Schleifenkomplexität',
+        prompt: 'Welche engste Zeitkomplexität in Abhängigkeit von n besitzt das folgende Codefragment?',
+        code: p.code,
+        explanation: p.explanation,
+        scriptRef: 'Skript Kap. 6.1–6.2 · S. 165–174',
+        points: 3,
+        labPreset: null
+      },
+      p.expected,
+      p.distractors,
+      rng
+    );
+  }
+
+  function genSortingPropertiesMc(rng) {
+    const bank = [
+      {
+        tag: 'sort_stab',
+        title: 'Sortierverfahren: Stabilität (KGÜ 7.P.b)',
+        prompt: 'Welche der folgenden Gruppen enthält AUSSCHLIESSLICH stabile Sortierverfahren (relative Reihenfolge gleicher Schlüssel bleibt garantiert erhalten)?',
+        correct: 'Insertion Sort, Bubble Sort, Counting Sort',
+        distractors: [
+          'Quicksort, Heapsort, Selection Sort',
+          'Insertion Sort, Heapsort, Bubble Sort',
+          'Selection Sort, Quicksort, Counting Sort'
+        ],
+        explanation: 'Insertion Sort, Bubble Sort (bei striktem >) und Counting/Radix Sort sind stabil. Standard-Selection Sort, Hoare-Quicksort und Heapsort tauschen über größere Distanzen und sind i. d. R. nicht stabil.',
+        scriptRef: 'Skript Kap. 7 · S. 195–228 (KGÜ 7.P.b)'
+      },
+      {
+        tag: 'sort_best',
+        title: 'Sortierverfahren: Best-Case bei bereits sortiertem Feld',
+        prompt: 'Ein Eingabefeld der Länge n ist bereits vollständig aufsteigend sortiert. Welche Best-Case-Laufzeiten gelten für Insertion Sort, Selection Sort und Skript-Quicksort (Pivot = A[r])?',
+        correct: 'Insertion Sort O(n), Selection Sort O(n²), Skript-Quicksort O(n²)',
+        distractors: [
+          'Insertion Sort O(n), Selection Sort O(n), Skript-Quicksort O(n log n)',
+          'Insertion Sort O(n²), Selection Sort O(n), Skript-Quicksort O(n log n)',
+          'Alle drei Verfahren laufen im Best Case in O(n log n)'
+        ],
+        explanation: 'Insertion Sort erkennt eine sortierte Folge in O(n). Selection Sort sucht stets das Minimum im gesamten Restfeld → immer O(n²). Skript-Quicksort mit Pivot = A[r] zerlegt ein bereits sortiertes Feld maximal unausgeglichen (n-1 vs. 0) → Worst Case O(n²)!',
+        scriptRef: 'Skript Kap. 7.1–7.2 · S. 198–212'
+      },
+      {
+        tag: 'sort_lower',
+        title: 'Untere Schranke vergleichsbasiertes Sortieren',
+        prompt: 'Warum kann kein vergleichsbasiertes Sortierverfahren im Worst Case schneller als Ω(n log n) sein, und welches Verfahren aus Kap. 7 umgeht diese Schranke?',
+        correct: 'Der binäre Entscheidungsbaum hat n! Blätter (Tiefe ≥ log₂(n!) ∈ Ω(n log n)); Counting-/Radix-Sort arbeitet nicht-vergleichsbasiert',
+        distractors: [
+          'Weil Vergleiche in C immer O(log n) kosten; Quicksort umgeht die Schranke durch In-Place-Tausch',
+          'Weil Arrays nur sequenziell gelesen werden können; Heapsort umgeht die Schranke per 1-Indizierung',
+          'Die Schranke gilt nur für instabile Verfahren; Insertion Sort erreicht im Worst Case O(n)'
+        ],
+        explanation: 'Für n Elemente existieren n! Permutationen. Ein binärer Entscheidungsbaum mit n! Blättern besitzt mindestens Höhe log₂(n!) ∈ Ω(n log n). Counting Sort und Radix Sort vergleichen Schlüssel nicht paarweise, sondern nutzen deren Wertbereich/Ziffern → O(n + k).',
+        scriptRef: 'Skript Kap. 7.4 · S. 220–228'
+      },
+      {
+        tag: 'sort_heap_vs_qs',
+        title: 'Heapsort vs. Quicksort: Worst-Case & Speicher',
+        prompt: 'Welche Aussage vergleicht Skript-Heapsort (Kap. 7.3) und Skript-Quicksort (Kap. 7.2) korrekt?',
+        correct: 'Heapsort garantiert O(n log n) auch im Worst Case (O(1) Zusatzspeicher), während Quicksort im Worst Case O(n²) und O(n) Rekursionsstack benötigt',
+        distractors: [
+          'Quicksort garantiert O(n log n) im Worst Case, während Heapsort bei Duplikaten auf O(n²) abfällt',
+          'Heapsort benötigt O(n) Hilfsarray, während Quicksort strikt O(1) Speicher benötigt',
+          'Beide Verfahren sind stabil und garantieren O(n log n) im Worst Case'
+        ],
+        explanation: 'Heapsort garantiert O(n log n) in allen Fällen und arbeitet in-place mit O(1) Zusatzspeicher. Quicksort ist im Mittel sehr schnell (O(n log n), O(log n) Stack), degradiert bei ungünstiger Pivotwahl jedoch zu O(n²) Zeit und O(n) Stack.',
+        scriptRef: 'Skript Kap. 7.2–7.3 · S. 208–219'
+      }
+    ];
+
+    const item = pick(rng, bank);
+    return buildMcQuestion(
+      {
+        id: nextId('complexity', item.tag),
+        categoryId: 'complexity',
+        moduleId: 'm3',
+        topicId: item.tag === 'sort_lower' || item.tag === 'sort_stab' ? TOPIC_MAP.complexity_lower : TOPIC_MAP.complexity_sort,
+        title: item.title,
+        prompt: item.prompt,
+        code: null,
+        explanation: item.explanation,
+        scriptRef: item.scriptRef,
+        points: 2,
+        labPreset: null
+      },
+      item.correct,
+      item.distractors,
+      rng
+    );
+  }
+
+  function generateComplexityCategory(rng) {
+    return pick(rng, [
+      genBigORules,
+      genBigOProofCN0,
+      genNestedLoopComplexity,
+      genSortingPropertiesMc
+    ])(rng);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Category 6: Bäume, AVL, Stacks & Ringpuffer (Kap. 8–9) — via ALGOS
+  // ---------------------------------------------------------------------------
+
+  function genTreeTraversal(rng) {
+    const ALGOS = getAlgos();
+    const useAvl = rng() < 0.5;
+    const keys = uniqueInts(rng, randInt(rng, 6, 7), 10, 89);
+    const trace = ALGOS.bstAvlTrace(keys, { avl: useAvl, mode: 'incremental' });
+    const orderKey = pick(rng, ['preorder', 'inorder', 'postorder']);
+    const orderLabel = orderKey === 'preorder'
+      ? 'Preorder (Wurzel – Links – Rechts)'
+      : orderKey === 'inorder'
+        ? 'Inorder (Links – Wurzel – Rechts)'
+        : 'Postorder (Links – Rechts – Wurzel)';
+    const seq = trace.traversals[orderKey];
+    const expectedStr = seq.join(', ');
+    const treeKind = useAvl ? 'AVL-Suchbaum (mit Ausgleich nach Kap. 9.4)' : 'Binärer Suchbaum (BST, ohne Ausgleich)';
+
+    return {
+      id: nextId('trees_linear', `trav_${orderKey}`),
+      categoryId: 'trees_linear',
+      moduleId: 'm4',
+      topicId: useAvl ? TOPIC_MAP.trees_avl : TOPIC_MAP.trees_trav,
+      title: `${useAvl ? 'AVL-Baum' : 'BST'}: ${orderKey.charAt(0).toUpperCase() + orderKey.slice(1)}-Traversierung`,
+      type: 'text',
+      prompt: `Die Schlüssel [${keys.join(', ')}] werden in dieser Reihenfolge in einen zunächst leeren ${treeKind} eingefügt. Gib die ${orderLabel}-Ausgabe des resultierenden Baums an.`,
+      code: `Einfügereihenfolge: ${keys.join(', ')}\nBaumtyp: ${treeKind}`,
+      options: null,
+      placeholder: 'z. B. 40, 20, 10, ...',
+      expected: expectedStr,
+      expectedIndex: null,
+      acceptedFormats: [seq.join(' ')],
+      explanation: `Aus dem resultierenden ${useAvl ? 'AVL-Baum' : 'BST'} ergeben sich:\n• Preorder:  ${trace.traversals.preorder.join(', ')}\n• Inorder:   ${trace.traversals.inorder.join(', ')} (stets aufsteigend sortiert!)\n• Postorder: ${trace.traversals.postorder.join(', ')}`,
+      scriptRef: useAvl ? 'Skript Kap. 9.4 · S. 354–364' : 'Skript Kap. 9.1–9.3 · S. 261–277',
+      points: 4,
+      labPreset: { lab: 'avl', data: { keys, avl: useAvl, mode: 'incremental' } }
+    };
+  }
+
+  function genAvlHeightAndBf(rng) {
+    const ALGOS = getAlgos();
+    const useMonths = rng() < 0.25;
+
+    if (useMonths) {
+      const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAI', 'JUN', 'JUL', 'AUG', 'SEP', 'OKT', 'NOV', 'DEZ'];
+      const askBalanced = rng() < 0.5;
+      const trace = askBalanced
+        ? ALGOS.bstAvlTrace(months, { avl: true, mode: 'script_months' })
+        : ALGOS.bstAvlTrace(months, { avl: false, mode: 'incremental' });
+      const nodes = collectTreeNodes(trace.finalTree, []);
+      const targetNode = askBalanced
+        ? trace.finalTree
+        : pick(rng, nodes.filter((n) => Math.abs(n.bf) >= 2) || [trace.finalTree]);
+      const askHeight = askBalanced || rng() < 0.4;
+      const expected = askHeight ? targetNode.h : targetNode.bf;
+
+      return {
+        id: nextId('trees_linear', 'avl_months'),
+        categoryId: 'trees_linear',
+        moduleId: 'm4',
+        topicId: TOPIC_MAP.trees_avl,
+        title: `Kap. 9.4 Monatsbaum: ${askHeight ? 'Höhe h' : 'Balancefaktor bf'} von ${targetNode.key}`,
+        type: 'number',
+        prompt: askBalanced
+          ? `Im ausgeglichenen AVL-Monatsbaum aus Skript Kap. 9.4 (S. 364, Einfügereihenfolge JAN..DEZ, Konvention: Blatthöhe h = 1, leer = 0, bf = h_links − h_rechts): Welche Höhe h besitzt die Wurzel ${targetNode.key}?`
+          : `Im unausgeglichenen BST-Monatsbaum aus Skript Kap. 9.4 (S. 356, lexikographische Ordnung, Einfügereihenfolge JAN..DEZ, Konvention: Blatt h = 1, bf = h_links − h_rechts): Welchen ${askHeight ? 'Höhenwert h' : 'Balancefaktor bf = h_links − h_rechts'} hat der Knoten "${targetNode.key}"?`,
+        code: `Schlüssel: JAN, FEB, MAR, APR, MAI, JUN, JUL, AUG, SEP, OKT, NOV, DEZ\nKonvention Skript Kap. 9.4: h(Blatt) = 1, h(leer) = 0, bf = h_L - h_R`,
+        options: null,
+        placeholder: askHeight ? 'z. B. 4' : 'z. B. -2 oder 3',
+        expected: String(expected),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `Für Knoten "${targetNode.key}" gilt: h_links = ${targetNode.left ? targetNode.left.h : 0}, h_rechts = ${targetNode.right ? targetNode.right.h : 0} → h = 1 + max(${targetNode.left ? targetNode.left.h : 0}, ${targetNode.right ? targetNode.right.h : 0}) = ${targetNode.h}, bf = h_L − h_R = ${targetNode.bf}.`,
+        scriptRef: 'Skript Kap. 9.4 · S. 354–364',
+        points: 3,
+        labPreset: { lab: 'avl', data: { keys: months, avl: askBalanced, mode: askBalanced ? 'script_months' : 'incremental' } }
+      };
+    }
+
+    const keys = uniqueInts(rng, randInt(rng, 5, 7), 10, 85);
+    const trace = ALGOS.bstAvlTrace(keys, { avl: false, mode: 'incremental' });
+    const root = trace.finalTree;
+    const askBf = rng() < 0.6;
+    const hL = root.left ? root.left.h : 0;
+    const hR = root.right ? root.right.h : 0;
+    const expected = askBf ? root.bf : root.h;
+
+    return {
+      id: nextId('trees_linear', askBf ? 'avl_bf' : 'avl_h'),
+      categoryId: 'trees_linear',
+      moduleId: 'm4',
+      topicId: TOPIC_MAP.trees_avl,
+      title: `AVL-Konvention (Kap. 9.4): ${askBf ? 'Balancefaktor bf' : 'Höhe h'} der Wurzel`,
+      type: 'number',
+      prompt: `Die Schlüssel [${keys.join(', ')}] werden nacheinander in einen reinen BST (ohne Rotation) eingefügt. Berechne gemäß Skript Kap. 9.4 (Blatt h = 1, leer h = 0, bf = h_links − h_rechts) ${askBf ? `den Balancefaktor bf` : `die Höhe h`} der Wurzel ${root.key}.`,
+      code: `Einfügereihenfolge: ${keys.join(', ')}\nWurzel: ${root.key}\nKonvention: h(Blatt) = 1, bf = h_links - h_rechts`,
+      options: null,
+      placeholder: askBf ? 'z. B. -1 oder 2' : 'z. B. 4',
+      expected: String(expected),
+      expectedIndex: null,
+      acceptedFormats: [],
+      explanation: `An der Wurzel ${root.key} hat der linke Teilbaum Höhe h_L = ${hL} und der rechte Teilbaum Höhe h_R = ${hR}.\nDamit gilt h(${root.key}) = 1 + max(${hL}, ${hR}) = ${root.h} und bf(${root.key}) = ${hL} − ${hR} = ${root.bf}.`,
+      scriptRef: 'Skript Kap. 9.4 · S. 354–357',
+      points: 3,
+      labPreset: { lab: 'avl', data: { keys, avl: false, mode: 'incremental' } }
+    };
+  }
+
+  function genAvlRotationMc(rng) {
+    const ALGOS = getAlgos();
+    const base = randInt(rng, 20, 60);
+    const d1 = randInt(rng, 8, 16);
+    const d2 = randInt(rng, 3, d1 - 2);
+    const candidates = [
+      [base, base - d1, base - d1 - d2],       // LL -> Rechtsrotation
+      [base, base + d1, base + d1 + d2],       // RR -> Linksrotation
+      [base, base - d1, base - d1 + d2],       // LR -> Links-Rechts-Doppelrotation
+      [base, base + d1, base + d1 - d2]        // RL -> Rechts-Links-Doppelrotation
+    ];
+    const keys = pick(rng, candidates);
+    const trace = ALGOS.bstAvlTrace(keys, { avl: true, mode: 'incremental' });
+    const rotStep = trace.steps.find((s) => s.rotation);
+    const rotCode = rotStep ? rotStep.rotation : 'LL';
+
+    const labels = {
+      LL: 'LL-Fall → einfache Rechtsrotation',
+      RR: 'RR-Fall → einfache Linksrotation',
+      LR: 'LR-Fall → Links-Rechts-Doppelrotation',
+      RL: 'RL-Fall → Rechts-Links-Doppelrotation'
+    };
+
+    const allLabels = Object.values(labels);
+    const correct = labels[rotCode];
+    const distractors = allLabels.filter((l) => l !== correct);
+
+    // Also compute pre-rotation BST bf for crystal-clear explanation
+    const bstBefore = ALGOS.bstAvlTrace(keys, { avl: false, mode: 'incremental' });
+    const rNode = bstBefore.finalTree;
+
+    return buildMcQuestion(
+      {
+        id: nextId('trees_linear', `avl_rot_${rotCode}`),
+        categoryId: 'trees_linear',
+        moduleId: 'm4',
+        topicId: TOPIC_MAP.trees_avl,
+        title: 'AVL-Baum (Kap. 9.4): Erforderliche Rotation erkennen',
+        prompt: `In einen leeren AVL-Baum werden nacheinander die Schlüssel [${keys.join(', ')}] eingefügt. Welche Rotation stellt die AVL-Bedingung nach dem Einfügen von ${keys[2]} wieder her?`,
+        code: `Einfügen: ${keys[0]} → ${keys[1]} → ${keys[2]}`,
+        explanation: `Unmittelbar nach Einfügen von ${keys[2]} besitzt die Wurzel ${rNode.key} den Balancefaktor bf = ${rNode.bf} (|bf| = 2). Der Pfad vom unausgeglichenen Knoten zum neuen Blatt entspricht dem ${rotCode}-Fall → ${correct}. Neue Wurzel nach Ausgleich: ${trace.finalTree.key}.`,
+        scriptRef: 'Skript Kap. 9.4 · S. 358–364',
+        points: 3,
+        labPreset: { lab: 'avl', data: { keys, avl: true, mode: 'incremental' } }
+      },
+      correct,
+      distractors,
+      rng
+    );
+  }
+
+  function genRingbufferQuestion(rng) {
+    const ALGOS = getAlgos();
+    const maxSize = pick(rng, [5, 6, 7]);
+    const askCapacity = rng() < 0.25;
+
+    if (askCapacity) {
+      return {
+        id: nextId('trees_linear', 'ring_cap'),
+        categoryId: 'trees_linear',
+        moduleId: 'm4',
+        topicId: TOPIC_MAP.ringbuffer,
+        title: `Ringpuffer Queue (S. 259): Maximale Kapazität bei MAX = ${maxSize}`,
+        type: 'number',
+        prompt: `Ein Ringpuffer nach Skript Kap. 8.3 (S. 259) nutzt ein Array der Größe MAX = ${maxSize} mit Initialzustand first = 0 und last = 1 (ein Feld bleibt als Unterscheidung zwischen leer und voll frei). Wie viele Elemente können maximal gleichzeitig gespeichert werden?`,
+        code: `#define MAX ${maxSize}\nint buf[MAX];\nint first = 0, last = 1;`,
+        options: null,
+        placeholder: `z. B. ${maxSize - 1}`,
+        expected: String(maxSize - 1),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `Im Ringpuffer nach Skript S. 259 bleibt genau 1 Slot frei (auf Position first), damit „leer“ ((first + 1) % MAX == last) eindeutig von „voll“ (last == first) getrennt bleibt. Maximale Kapazität: MAX − 1 = ${maxSize} − 1 = ${maxSize - 1} Elemente.`,
+        scriptRef: 'Skript Kap. 8.3 · S. 258–260',
+        points: 2,
+        labPreset: { lab: 'ringbuffer', data: { maxSize, ops: [{ type: 'put', value: 10 }, { type: 'put', value: 20 }] } }
+      };
+    }
+
+    // Build a wrap-around Put/Get sequence and compute exact ground truth via ALGOS.ringbufferTrace
+    const ops = [];
+    const vals = uniqueInts(rng, 7, 10, 90);
+    let vi = 0;
+    let count = 0;
+    const cap = maxSize - 1;
+
+    // Put 3, Get 2, Put 3 -> guarantees wrap-around past index MAX-1!
+    const pattern = ['put', 'put', 'put', 'get', 'get', 'put', 'put'];
+    pattern.forEach((opType) => {
+      if (opType === 'put' && count < cap) {
+        ops.push({ type: 'put', value: vals[vi++] });
+        count++;
+      } else if (opType === 'get' && count > 0) {
+        ops.push({ type: 'get' });
+        count--;
+      } else if (count < cap) {
+        ops.push({ type: 'put', value: vals[vi++] });
+        count++;
+      }
+    });
+
+    const trace = ALGOS.ringbufferTrace(ops, maxSize);
+    const finalStep = trace.steps[trace.steps.length - 1];
+    const askLast = rng() < 0.5;
+    const expectedIdx = askLast ? finalStep.last : finalStep.first;
+    const opsText = ops.map((o) => (o.type === 'put' ? `Put(${o.value})` : 'Get()')).join(' → ');
+
+    return {
+      id: nextId('trees_linear', askLast ? 'ring_last' : 'ring_first'),
+      categoryId: 'trees_linear',
+      moduleId: 'm4',
+      topicId: TOPIC_MAP.ringbuffer,
+      title: `Ringpuffer (S. 259): Zeiger ${askLast ? 'last' : 'first'} nach Wrap-Around`,
+      type: 'number',
+      prompt: `Gegeben ist ein leerer Ringpuffer nach Skript Kap. 8.3 (S. 259) mit MAX = ${maxSize}, Startwerten first = 0 und last = 1 (Put schreibt auf buf[last] und setzt last = (last + 1) % MAX; Get setzt first = (first + 1) % MAX und liest buf[first]). Welchen Index hat ${askLast ? 'last' : 'first'} nach der Operationsfolge?`,
+      code: `MAX = ${maxSize}, initial: first = 0, last = 1\nFolge: ${opsText}`,
+      options: null,
+      placeholder: 'z. B. 2',
+      expected: String(expectedIdx),
+      expectedIndex: null,
+      acceptedFormats: [],
+      explanation: `Jedes erfolgreiche Put rückt last um +1 mod ${maxSize} weiter, jedes erfolgreiche Get rückt first um +1 mod ${maxSize} weiter.\nEndzustand laut Simulation: first = ${finalStep.first}, last = ${finalStep.last}. Gesucht war ${askLast ? 'last' : 'first'} = ${expectedIdx}.`,
+      scriptRef: 'Skript Kap. 8.3 · S. 258–260',
+      points: 4,
+      labPreset: { lab: 'ringbuffer', data: { maxSize, ops } }
+    };
+  }
+
+  function genStackQueueLinkedList(rng) {
+    if (rng() < 0.55) {
+      const nums = uniqueInts(rng, 5, 1, 25);
+      const stack = [];
+      const popped = [];
+      const ops = [
+        `push(${nums[0]})`,
+        `push(${nums[1]})`,
+        'pop()',
+        `push(${nums[2]})`,
+        `push(${nums[3]})`,
+        'pop()',
+        `push(${nums[4]})`,
+        'pop()',
+        'pop()'
+      ];
+      stack.push(nums[0], nums[1]);
+      popped.push(stack.pop());
+      stack.push(nums[2], nums[3]);
+      popped.push(stack.pop());
+      stack.push(nums[4]);
+      popped.push(stack.pop());
+      popped.push(stack.pop());
+
+      const expectedStr = popped.join(', ');
+      return {
+        id: nextId('trees_linear', 'stack_lifo'),
+        categoryId: 'trees_linear',
+        moduleId: 'm4',
+        topicId: TOPIC_MAP.ringbuffer,
+        title: 'Stack (LIFO): Ausgabe der pop()-Folge',
+        type: 'text',
+        prompt: 'Auf einem zunächst leeren Stack (LIFO – Last In, First Out) wird die folgende Sequenz ausgeführt. Gib die exakte Reihenfolge der von pop() zurückgelieferten Werte an.',
+        code: ops.join(' → '),
+        options: null,
+        placeholder: 'z. B. 8, 15, 22, 11',
+        expected: expectedStr,
+        expectedIndex: null,
+        acceptedFormats: [popped.join(' ')],
+        explanation: `LIFO-Spur: push(${nums[0]}), push(${nums[1]}) → pop() liefert ${popped[0]}; push(${nums[2]}), push(${nums[3]}) → pop() liefert ${popped[1]}; push(${nums[4]}) → pop() liefert ${popped[2]}, dann ${popped[3]}. (Auf dem Stack verbleibt ${stack[0]}.)`,
+        scriptRef: 'Skript Kap. 8.2 · S. 250–255',
+        points: 2,
+        labPreset: null
+      };
+    }
+
+    return buildMcQuestion(
+      {
+        id: nextId('trees_linear', 'slist_ops'),
+        categoryId: 'trees_linear',
+        moduleId: 'm4',
+        topicId: TOPIC_MAP.lists_stacks,
+        title: 'Einfach verkettete Liste vs. Array: Laufzeiten',
+        prompt: 'Welche Aussage vergleicht den Direktzugriff auf das k-te Element und das Einfügen am Listenanfang (head) bei einem Array und einer einfach verketteten Liste korrekt?',
+        code: null,
+        explanation: 'Arrays bieten O(1) Direktzugriff über Indexrechnung, erfordern aber O(n) Verschiebungen beim Einfügen am Anfang. Eine einfach verkettete Liste fügt am head in O(1) ein, benötigt aber O(n) für den Zugriff auf Position k.',
+        scriptRef: 'Skript Kap. 8.1 · S. 232–248',
+        points: 2,
+        labPreset: null
+      },
+      'Array: Zugriff O(1), Einfügen vorn O(n) — Liste: Zugriff O(n), Einfügen am head O(1)',
+      [
+        'Array: Zugriff O(1), Einfügen vorn O(1) — Liste: Zugriff O(log n), Einfügen am head O(1)',
+        'Array: Zugriff O(n), Einfügen vorn O(1) — Liste: Zugriff O(1), Einfügen am head O(n)',
+        'Beide Strukturen benötigen O(1) für Zugriff und O(1) für Einfügen am Anfang'
+      ],
+      rng
+    );
+  }
+
+  function generateTreesLinearCategory(rng) {
+    return pick(rng, [
+      genTreeTraversal,
+      genAvlHeightAndBf,
+      genAvlRotationMc,
+      genRingbufferQuestion,
+      genStackQueueLinkedList
+    ])(rng);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Category 7: Graphen & Algorithmenentwurf (Kap. 10–11) — via ALGOS
+  // ---------------------------------------------------------------------------
+
+  function buildPerturbedGraph(rng, directed) {
+    const ALGOS = getAlgos();
+    const base = ALGOS.PRESETS && ALGOS.PRESETS.graphDefault
+      ? JSON.parse(JSON.stringify(ALGOS.PRESETS.graphDefault))
+      : {
+          directed: false,
+          nodes: [
+            { id: 'A', x: 80, y: 140 },
+            { id: 'B', x: 220, y: 60 },
+            { id: 'C', x: 220, y: 220 },
+            { id: 'D', x: 380, y: 60 },
+            { id: 'E', x: 380, y: 220 },
+            { id: 'F', x: 520, y: 140 }
+          ],
+          edges: [
+            { u: 'A', v: 'B', w: 4 },
+            { u: 'A', v: 'C', w: 2 },
+            { u: 'B', v: 'C', w: 1 },
+            { u: 'B', v: 'D', w: 5 },
+            { u: 'C', v: 'D', w: 8 },
+            { u: 'C', v: 'E', w: 10 },
+            { u: 'D', v: 'E', w: 2 },
+            { u: 'D', v: 'F', w: 6 },
+            { u: 'E', v: 'F', w: 3 }
+          ]
+        };
+
+    base.directed = Boolean(directed);
+    const keepDefault = rng() < 0.25 && !directed;
+    if (!keepDefault) {
+      // Assign distinct positive integer weights so MST / shortest paths are fresh & unambiguous
+      const weights = uniqueInts(rng, base.edges.length, 1, 18);
+      base.edges = base.edges.map((e, idx) => ({
+        u: e.u,
+        v: e.v,
+        w: weights[idx]
+      }));
+    }
+    return base;
+  }
+
+  function genDijkstraDistance(rng) {
+    const ALGOS = getAlgos();
+    const graph = buildPerturbedGraph(rng, false);
+    const startNode = graph.nodes[0].id;
+    const res = ALGOS.graphTrace('dijkstra', graph, startNode);
+    const finalStep = res.steps[res.steps.length - 1];
+    const distMap = (res.result && res.result.dist) || finalStep.dist;
+    const predMap = (res.result && res.result.pred) || finalStep.pred || {};
+
+    // Prefer farthest reachable node (e.g., last node F)
+    const candidates = graph.nodes
+      .map((n) => n.id)
+      .filter((id) => id !== startNode && Number.isFinite(distMap[id]));
+    const target = candidates[candidates.length - 1];
+    const expectedDist = distMap[target];
+
+    // Reconstruct path from ALGOS result.paths or pred map
+    const path = (res.result && res.result.paths && res.result.paths[target]) || [];
+    if (path.length === 0) {
+      let cur = target;
+      let guard = 0;
+      while (cur && guard < 20) {
+        path.unshift(cur);
+        if (cur === startNode) break;
+        cur = predMap[cur];
+        guard++;
+      }
+    }
+
+    return {
+      id: nextId('graphs_design', 'dijkstra_dist'),
+      categoryId: 'graphs_design',
+      moduleId: 'm4',
+      topicId: TOPIC_MAP.graphs_dijkstra,
+      title: `Dijkstra (Kap. 10.2): Kürzeste Distanz ${startNode} → ${target}`,
+      type: 'number',
+      prompt: `Berechne mit dem Algorithmus von Dijkstra (Skript Kap. 10.2: BLUE/GREEN/ORANGE) die kürzeste Pfadlänge von Startknoten ${startNode} zu Knoten ${target} im folgenden ungerichteten gewichteten Graphen.`,
+      code: `Knoten: ${graph.nodes.map((n) => n.id).join(', ')}\nKanten (ungerichtet):\n${formatGraphEdges(graph)}`,
+      options: null,
+      placeholder: 'z. B. 11',
+      expected: String(expectedDist),
+      expectedIndex: null,
+      acceptedFormats: [],
+      explanation: `Kürzester Pfad (ORANGE-Kanten): ${path.join(' → ')} mit Gesamtgewicht ${expectedDist}.\nAlle Enddistanzen ab ${startNode}: ${graph.nodes.map((n) => `${n.id}=${distMap[n.id]}`).join(', ')}.`,
+      scriptRef: 'Skript Kap. 10.2 · S. 284–294',
+      points: 5,
+      labPreset: { lab: 'graph', data: { algo: 'dijkstra', startNode, graph } }
+    };
+  }
+
+  function genDijkstraConceptMc(rng) {
+    const bank = [
+      {
+        tag: 'dijk_colors',
+        title: 'Dijkstra (Kap. 10.2): Bedeutung von BLUE, GREEN, ORANGE',
+        prompt: 'Welche Bedeutung haben die drei Farben BLUE, GREEN und ORANGE im Dijkstra-Algorithmus nach Skript Kap. 10.2?',
+        correct: 'BLUE = endgültig bestimmte Knoten, GREEN = entdeckte Randknoten (Kandidaten), ORANGE = Kanten des aktuellen Kürzeste-Wege-Baums',
+        distractors: [
+          'BLUE = unbesuchte Knoten, GREEN = fertige Knoten, ORANGE = verworfene Zykluskanten',
+          'BLUE = Startknoten, GREEN = Zielknoten, ORANGE = alle noch nicht geprüften Kanten',
+          'BLUE = bereits relaxierte Kanten, GREEN = Rückwärtskanten, ORANGE = MST-Kanten'
+        ],
+        explanation: 'Im Skript Kap. 10.2 markiert BLUE die Knoten mit final minimaler Distanz, GREEN die erreichbaren Nachbarknoten im Rand (Priority Queue) und ORANGE die Vorgängerkanten des aktuellen Kürzeste-Wege-Baums.',
+        scriptRef: 'Skript Kap. 10.2 · S. 284–294'
+      },
+      {
+        tag: 'dijk_neg',
+        title: 'Dijkstra: Warum sind negative Kantengewichte unzulässig?',
+        prompt: 'Warum funktioniert der Standard-Dijkstra-Algorithmus bei Graphen mit negativen Kantengewichten im Allgemeinen NICHT korrekt?',
+        correct: 'Sobald ein Knoten als BLUE finalisiert wurde, kann eine später entdeckte negative Kante einen noch kürzeren Weg zu ihm erzeugen, der nicht mehr korrigiert wird',
+        distractors: [
+          'Weil negative Zahlen in C nicht in einer Adjazenzmatrix gespeichert werden können',
+          'Weil Dijkstra stets alle Kanten nach Gewicht absteigend sortiert',
+          'Negative Kantengewichte sind nur in ungerichteten Bäumen verboten, in gerichteten Graphen funktioniert Dijkstra immer'
+        ],
+        explanation: 'Die Greedy-Invariante von Dijkstra setzt voraus, dass ein verlängerter Pfad nie kürzer wird (Gewichte ≥ 0). Bei negativen Kanten ist diese Monotonie verletzt — ein bereits finalisierter BLUE-Knoten könnte nachträglich verbessert werden.',
+        scriptRef: 'Skript Kap. 10.2 · S. 284–294'
+      }
+    ];
+    const item = pick(rng, bank);
+    const ALGOS = getAlgos();
+    const g = ALGOS.PRESETS && ALGOS.PRESETS.graphDefault ? ALGOS.PRESETS.graphDefault : buildPerturbedGraph(rng, false);
+    return buildMcQuestion(
+      {
+        id: nextId('graphs_design', item.tag),
+        categoryId: 'graphs_design',
+        moduleId: 'm4',
+        topicId: TOPIC_MAP.graphs_dijkstra,
+        title: item.title,
+        prompt: item.prompt,
+        code: null,
+        explanation: item.explanation,
+        scriptRef: item.scriptRef,
+        points: 2,
+        labPreset: { lab: 'graph', data: { algo: 'dijkstra', startNode: g.nodes[0].id, graph: g } }
+      },
+      item.correct,
+      item.distractors,
+      rng
+    );
+  }
+
+  function genKruskalWeight(rng) {
+    const ALGOS = getAlgos();
+    const graph = buildPerturbedGraph(rng, false);
+    const res = ALGOS.graphTrace('kruskal', graph, graph.nodes[0].id);
+    const finalStep = res.steps[res.steps.length - 1];
+    const totalWeight = res.result && typeof res.result.totalWeight === 'number'
+      ? res.result.totalWeight
+      : finalStep.totalWeight;
+    const accepted = (res.result && res.result.acceptedEdges) || finalStep.acceptedEdges || [];
+
+    return {
+      id: nextId('graphs_design', 'kruskal_mst'),
+      categoryId: 'graphs_design',
+      moduleId: 'm4',
+      topicId: TOPIC_MAP.graphs_kruskal,
+      title: 'Kruskal MST (Kap. 10.5): Gesamtgewicht des Minimalen Spannbaums',
+      type: 'number',
+      prompt: `Berechne mit dem Algorithmus von Kruskal (Skript Kap. 10.5) das Gesamtgewicht eines Minimalen Spannbaums (MST) für den gegebenen zusammenhängenden, ungerichteten Graphen mit ${graph.nodes.length} Knoten.`,
+      code: `Knoten (${graph.nodes.length}): ${graph.nodes.map((n) => n.id).join(', ')}\nKanten:\n${formatGraphEdges(graph)}`,
+      options: null,
+      placeholder: 'z. B. 17',
+      expected: String(totalWeight),
+      expectedIndex: null,
+      acceptedFormats: [],
+      explanation: `Kruskal sortiert alle Kanten aufsteigend nach Gewicht und nimmt genau |V| − 1 = ${graph.nodes.length - 1} kreisfreie Kanten auf:\n${accepted.map((e) => `${e.u}--${e.v} (${e.w})`).join(', ')}.\nGesamtgewicht = ${totalWeight}.`,
+      scriptRef: 'Skript Kap. 10.5 · S. 311–316',
+      points: 5,
+      labPreset: { lab: 'graph', data: { algo: 'kruskal', startNode: graph.nodes[0].id, graph } }
+    };
+  }
+
+  function genGraphTraversalOrder(rng) {
+    const ALGOS = getAlgos();
+    const algo = pick(rng, ['bfs', 'dfs']);
+    const graph = buildPerturbedGraph(rng, false);
+    const startNode = pick(rng, ['A', 'B', 'C']);
+    const res = ALGOS.graphTrace(algo, graph, startNode);
+    const finalStep = res.steps[res.steps.length - 1];
+    const order = (res.result && res.result.order) || finalStep.order;
+    const expectedStr = order.join(', ');
+    const algoName = algo === 'bfs' ? 'Breitensuche (BFS, Queue)' : 'Tiefensuche (DFS, Stack)';
+
+    return {
+      id: nextId('graphs_design', `graph_${algo}`),
+      categoryId: 'graphs_design',
+      moduleId: 'm4',
+      topicId: TOPIC_MAP.graphs_traversal,
+      title: `${algo.toUpperCase()} (Kap. 10.4): Besuchsreihenfolge ab ${startNode}`,
+      type: 'text',
+      prompt: `Bestimme die Besuchsreihenfolge der ${algoName} ab Startknoten ${startNode} (Nachbarn in alphabetischer Reihenfolge, bei DFS kleinster Nachbar zuerst oben auf dem Stack).`,
+      code: `Startknoten: ${startNode}\nKanten (ungerichtet):\n${graph.edges.map((e) => `${e.u} -- ${e.v}`).join('\n')}`,
+      options: null,
+      placeholder: 'z. B. A, B, C, D, E, F, G',
+      expected: expectedStr,
+      expectedIndex: null,
+      acceptedFormats: [order.join(' '), order.join('')],
+      explanation: `Exakte ${algo.toUpperCase()}-Besuchsreihenfolge ab ${startNode}: ${expectedStr}.`,
+      scriptRef: 'Skript Kap. 10.4 · S. 301–310',
+      points: 4,
+      labPreset: { lab: 'graph', data: { algo, startNode, graph } }
+    };
+  }
+
+  function genAlgoDesignMc(rng) {
+    const bank = [
+      {
+        tag: 'design_greedy',
+        title: 'Algorithmenentwurf (Kap. 11): Greedy-Gegenbeispiel',
+        prompt: 'Ein Münzsystem besitzt die Werte {1, 3, 4} und es soll der Betrag 6 mit möglichst wenigen Münzen gewechselt werden. Was liefert der Greedy-Algorithmus im Vergleich zur optimalen Lösung?',
+        code: 'Münzen = {1, 3, 4},   Zielbetrag = 6',
+        correct: 'Greedy wählt 4 + 1 + 1 (3 Münzen), optimal ist jedoch 3 + 3 (2 Münzen) → Greedy ist hier nicht optimal',
+        distractors: [
+          'Greedy findet stets die optimale Lösung 3 + 3 (2 Münzen)',
+          'Greedy terminiert bei diesem Münzsystem nicht',
+          'Optimal sind 4 + 1 + 1 (3 Münzen), weil stets die größte Münze enthalten sein muss'
+        ],
+        explanation: 'Greedy-Algorithmen treffen lokal optimale Entscheidungen ohne Rücknahme. Nur wenn das Problem die Greedy-Choice-Eigenschaft erfüllt (wie bei Kruskal, Dijkstra oder Euro-Münzen), ist Greedy global optimal. Bei {1, 3, 4} scheitert Greedy für Betrag 6.',
+        scriptRef: 'Skript Kap. 11 · S. 336–342'
+      },
+      {
+        tag: 'design_dc',
+        title: 'Algorithmenentwurf (Kap. 11): Divide & Conquer',
+        prompt: 'Welche der folgenden Algorithmen folgen alle dem Paradigma „Teile und Herrsche“ (Divide & Conquer)?',
+        code: null,
+        correct: 'Binäre Suche, Quicksort, fastpow (Exponentiation by Squaring)',
+        distractors: [
+          'Kruskal, Dijkstra, Bubble Sort',
+          'Insertion Sort, Selection Sort, Lineare Suche',
+          'Breitensuche (BFS), Tiefensuche (DFS), Counting Sort'
+        ],
+        explanation: 'Teile und Herrsche zerlegt ein Problem rekursiv in kleinere Teilprobleme derselben Struktur und kombiniert deren Lösungen — klassische GGI-1-Vertreter sind Binäre Suche, Quicksort und fastpow.',
+        scriptRef: 'Skript Kap. 11 · S. 333–338'
+      },
+      {
+        tag: 'design_dp',
+        title: 'Algorithmenentwurf (Kap. 11): Dynamische Programmierung vs. Heuristik',
+        prompt: 'Wodurch unterscheidet sich Dynamische Programmierung (DP) wesentlich von einer Heuristik?',
+        code: null,
+        correct: 'DP speichert Teilergebnisse überlappender Teilprobleme und liefert bei optimaler Teilstruktur exakte Lösungen; Heuristiken opfern die Optimalitätsgarantie für schnelle Laufzeit',
+        distractors: [
+          'DP liefert immer nur Näherungslösungen, während Heuristiken stets das globale Optimum garantieren',
+          'DP erfordert zwingend Zufallszahlen, Heuristiken sind immer deterministisch',
+          'Heuristiken haben stets exponentielle Laufzeit, DP stets O(1)'
+        ],
+        explanation: 'Dynamische Programmierung vermeidet Mehrfachberechnungen (z. B. Fibonacci von O(2ⁿ) auf O(n)) und findet exakte Optima. Heuristiken (z. B. Nearest-Neighbor beim TSP) liefern rasch gute, aber nicht garantiert optimale Lösungen.',
+        scriptRef: 'Skript Kap. 11 · S. 343–353'
+      }
+    ];
+    const item = pick(rng, bank);
+    return buildMcQuestion(
+      {
+        id: nextId('graphs_design', item.tag),
+        categoryId: 'graphs_design',
+        moduleId: 'm4',
+        topicId: TOPIC_MAP.algo_design,
+        title: item.title,
+        prompt: item.prompt,
+        code: item.code,
+        explanation: item.explanation,
+        scriptRef: item.scriptRef,
+        points: 2,
+        labPreset: null
+      },
+      item.correct,
+      item.distractors,
+      rng
+    );
+  }
+
+  function generateGraphsDesignCategory(rng) {
+    return pick(rng, [
+      genDijkstraDistance,
+      genDijkstraConceptMc,
+      genKruskalWeight,
+      genGraphTraversalOrder,
+      genAlgoDesignMc
+    ])(rng);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Category 8: C/C++ Code-Ausgabe-Challenge (stdout) — 15 g++-verified templates
+  // ---------------------------------------------------------------------------
+
+  const CODE_OUTPUT_GENERATORS = [
+    // 1. Folie 129: auto elm vs auto& elm
+    function genStdoutRangeFor(rng) {
+      const triple = pick(rng, [[1, 2, 3], [2, 4, 5], [3, 5, 7], [2, 3, 6]]);
+      const mult = pick(rng, [2, 3]);
+      const out = triple.map((v) => v * mult).join(' ');
+      return {
+        id: nextId('code_output', 'f129_range_for'),
+        categoryId: 'code_output',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.arrays_sizeof,
+        title: 'stdout-Challenge: Range-for `auto` vs. `auto&` (Folie 129)',
+        type: 'text',
+        prompt: 'Welche exakte Ausgabe schreibt das folgende C++-Programm auf stdout?',
+        code: `#include <iostream>\n#include <vector>\nusing namespace std;\n\nint main() {\n    vector<int> v = {${triple.join(', ')}};\n    for (auto elm : v)  elm += 10;\n    for (auto& elm : v) elm *= ${mult};\n    for (size_t i = 0; i < v.size(); ++i)\n        cout << (i ? " " : "") << v[i];\n}`,
+        options: null,
+        placeholder: 'z. B. 2 4 6',
+        expected: out,
+        expectedIndex: null,
+        acceptedFormats: [triple.map((v) => v * mult).join(', ')],
+        explanation: `1. Schleife (auto elm : v): Kopie jedes Elements — elm += 10 verändert v NICHT ({${triple.join(', ')}}).\n2. Schleife (auto& elm : v): Referenz auf jedes Element — alle Einträge werden mit ${mult} multipliziert → ${out}.`,
+        scriptRef: 'Skript Kap. 5.1 · Folie 129 (S. 129)',
+        points: 3,
+        labPreset: null
+      };
+    },
+
+    // 2. Folie 153: myInt operator+
+    function genStdoutMyIntOp(rng) {
+      const [x, y, z] = pick(rng, [[3, 4, 5], [2, 5, 6], [4, 1, 7], [5, 3, 2]]);
+      const bonus = pick(rng, [1, 2]);
+      const out = x + y + z + 2 * bonus;
+      return {
+        id: nextId('code_output', 'f153_myint'),
+        categoryId: 'code_output',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.polymorphism,
+        title: 'stdout-Challenge: Operatorüberladung `myInt::operator+` (Folie 153)',
+        type: 'number',
+        prompt: 'Welche Ausgabe erzeugt das folgende C++-Programm auf stdout?',
+        code: `#include <iostream>\nusing namespace std;\n\nclass myInt {\n    int val;\npublic:\n    myInt(int v) : val(v) {}\n    myInt operator+(const myInt& rhs) const {\n        return myInt(val + rhs.val + ${bonus});\n    }\n    int get() const { return val; }\n};\n\nint main() {\n    myInt a(${x}), b(${y}), c(${z});\n    myInt d = a + b + c;\n    cout << d.get();\n}`,
+        options: null,
+        placeholder: `z. B. ${out}`,
+        expected: String(out),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `operator+ ist linksassoziativ und wird ZWEIMAL aufgerufen:\n1. (a + b) → myInt(${x} + ${y} + ${bonus}) = myInt(${x + y + bonus})\n2. Ergebnis + c → myInt(${x + y + bonus} + ${z} + ${bonus}) = myInt(${out}).`,
+        scriptRef: 'Skript Kap. 5.4 · Folie 153 (S. 153)',
+        points: 3,
+        labPreset: null
+      };
+    },
+
+    // 3. KGÜ 4: Scope shadowing & Call-by-Value vs * vs &
+    function genStdoutScopeShadow(rng) {
+      const init = pick(rng, [5, 3, 4, 6]);
+      const d1 = pick(rng, [10, 8, 6]);
+      const d4 = pick(rng, [4, 3, 5]);
+      const finalVal = (init + d1 + d4) * 2;
+      return {
+        id: nextId('code_output', 'kgue4_scope'),
+        categoryId: 'code_output',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.scope_ref,
+        title: 'stdout-Challenge: Scope-Shadowing & Wert/Zeiger/Referenz (KGÜ 4)',
+        type: 'number',
+        prompt: 'Welchen Wert gibt das Programm (angelehnt an KGÜ 4.P.b) auf stdout aus?',
+        code: `#include <iostream>\nusing namespace std;\n\nint i = ${init};\nvoid f1()       { i += ${d1}; }\nvoid f2()       { int i = 2; i += 10; }\nvoid f3(int i)  { i += 30; }\nvoid f4(int* p) { *p += ${d4}; }\nvoid f5(int& r) { r *= 2; }\n\nint main() {\n    f1(); f2(); f3(i); f4(&i); f5(i);\n    cout << i;\n}`,
+        options: null,
+        placeholder: `z. B. ${finalVal}`,
+        expected: String(finalVal),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `Start: globales i = ${init}.\n• f1(): ändert globales i → ${init + d1}.\n• f2(): lokales int i verdeckt globales i → global bleibt ${init + d1}.\n• f3(i): Call-by-Value-Kopie → global bleibt ${init + d1}.\n• f4(&i): Dereferenzierung ändert globales i → ${init + d1 + d4}.\n• f5(i): Referenz verdoppelt globales i → ${finalVal}.`,
+        scriptRef: 'Skript Kap. 4.1–4.2 · KGÜ 4.P.b',
+        points: 4,
+        labPreset: null
+      };
+    },
+
+    // 4. KGÜ 5: Lambda [x] vs [&x]
+    function genStdoutLambdaCapture(rng) {
+      const x0 = pick(rng, [10, 8, 12]);
+      const x1 = pick(rng, [25, 30, 20]);
+      const arg = pick(rng, [5, 4, 7]);
+      const out = `${arg + x0} ${arg + x1}`;
+      return {
+        id: nextId('code_output', 'kgue5_lambda'),
+        categoryId: 'code_output',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.lambdas,
+        title: 'stdout-Challenge: C++ Lambda `[x]` vs. `[&x]` (KGÜ 5)',
+        type: 'text',
+        prompt: 'Welche zwei Zahlen (durch Leerzeichen getrennt) gibt dieses C++-Programm aus?',
+        code: `#include <iostream>\nusing namespace std;\n\nint main() {\n    int x = ${x0};\n    auto byVal = [x](int a)  { return a + x; };\n    auto byRef = [&x](int a) { return a + x; };\n    x = ${x1};\n    cout << byVal(${arg}) << " " << byRef(${arg});\n}`,
+        options: null,
+        placeholder: 'z. B. 15 30',
+        expected: out,
+        expectedIndex: null,
+        acceptedFormats: [`${arg + x0}, ${arg + x1}`],
+        explanation: `byVal erfasst x = ${x0} per Wert zum Definitionszeitpunkt → byVal(${arg}) = ${arg} + ${x0} = ${arg + x0}.\nbyRef erfasst x per Referenz und sieht die spätere Änderung x = ${x1} → byRef(${arg}) = ${arg} + ${x1} = ${arg + x1}.`,
+        scriptRef: 'Skript Kap. 4.5 · S. 118–119 (KGÜ 5.P.b / 5.N.b)',
+        points: 4,
+        labPreset: null
+      };
+    },
+
+    // 5. virtual vs non-virtual dispatch
+    function genStdoutVirtualDispatch(rng) {
+      const [bf, df, bg, dg] = pick(rng, [
+        [1, 2, 10, 20],
+        [3, 7, 30, 70],
+        [5, 9, 12, 24]
+      ]);
+      const out = `${bf} ${dg}`;
+      return {
+        id: nextId('code_output', 'oop_virtual'),
+        categoryId: 'code_output',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.polymorphism,
+        title: 'stdout-Challenge: Statische vs. dynamische Bindung (`virtual`)',
+        type: 'text',
+        prompt: 'Welche Ausgabe erzeugt das Programm über den Basisklassenzeiger `Base* p`?',
+        code: `#include <iostream>\nusing namespace std;\n\nstruct Base {\n    int f() { return ${bf}; }\n    virtual int g() { return ${bg}; }\n};\nstruct Derived : Base {\n    int f() { return ${df}; }\n    int g() override { return ${dg}; }\n};\n\nint main() {\n    Derived d;\n    Base* p = &d;\n    cout << p->f() << " " << p->g();\n}`,
+        options: null,
+        placeholder: 'z. B. 1 20',
+        expected: out,
+        expectedIndex: null,
+        acceptedFormats: [`${bf}, ${dg}`],
+        explanation: `p hat den statischen Typ Base* und den dynamischen Typ Derived*.\n• f() ist NICHT virtual → statische Bindung ruft Base::f() = ${bf}.\n• g() IST virtual → dynamische Bindung (vtable) ruft Derived::g() = ${dg}.\nAusgabe: ${out}.`,
+        scriptRef: 'Skript Kap. 5.4 · S. 150–158',
+        points: 4,
+        labPreset: null
+      };
+    },
+
+    // 6. #define SQR(x) x*x
+    function genStdoutMacroSqr(rng) {
+      const [a, b] = pick(rng, [[2, 3], [3, 4], [2, 5], [4, 2]]);
+      const out = a + b * a + b;
+      return {
+        id: nextId('code_output', 'macro_sqr'),
+        categoryId: 'code_output',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.preprocessor,
+        title: 'stdout-Challenge: Makro-Falle `#define SQR(x) x*x`',
+        type: 'number',
+        prompt: 'Welche Zahl gibt das C-Programm auf stdout aus?',
+        code: `#include <stdio.h>\n#define SQR(x) x*x\n\nint main() {\n    int a = ${a}, b = ${b};\n    printf("%d", SQR(a + b));\n}`,
+        options: null,
+        placeholder: `z. B. ${out}`,
+        expected: String(out),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `Der Präprozessor ersetzt SQR(a + b) wörtlich durch a + b*a + b. Wegen Punkt-vor-Strich gilt: ${a} + (${b} * ${a}) + ${b} = ${a} + ${b * a} + ${b} = ${out} (statt ${(a + b) * (a + b)}!).`,
+        scriptRef: 'Skript Kap. 4.6 · S. 120–122 (KGÜ 3.V.b)',
+        points: 3,
+        labPreset: null
+      };
+    },
+
+    // 7. Pointer arithmetic *p++ vs (*p)++
+    function genStdoutPtrInc(rng) {
+      const [v0, v1, v2] = pick(rng, [[10, 20, 30], [5, 15, 25], [12, 40, 80]]);
+      const out = `${v0} ${v1} ${v1 + 1}`;
+      return {
+        id: nextId('code_output', 'ptr_inc'),
+        categoryId: 'code_output',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.pointers,
+        title: 'stdout-Challenge: Zeigerpräzedenz `*p++` vs. `(*p)++`',
+        type: 'text',
+        prompt: 'Welche drei Zahlen (durch Leerzeichen getrennt) gibt das C-Programm auf stdout aus?',
+        code: `#include <stdio.h>\n\nint main() {\n    int arr[] = {${v0}, ${v1}, ${v2}};\n    int *p = arr;\n    int a = *p++;\n    int b = (*p)++;\n    printf("%d %d %d", a, b, arr[1]);\n}`,
+        options: null,
+        placeholder: 'z. B. 10 20 21',
+        expected: out,
+        expectedIndex: null,
+        acceptedFormats: [`${v0}, ${v1}, ${v1 + 1}`],
+        explanation: `1. *p++ bindet als *(p++): a erhält *(&arr[0]) = ${v0}, und p rückt auf &arr[1] vor.\n2. (*p)++ liest zuerst b = arr[1] = ${v1} und erhöht dann arr[1] auf ${v1 + 1}.\nAusgabe: ${out}.`,
+        scriptRef: 'Skript Kap. 3.3 · S. 59–69 (KGÜ 5)',
+        points: 4,
+        labPreset: null
+      };
+    },
+
+    // 8. Short-circuit && / || side-effect
+    function genStdoutShortCircuit(rng) {
+      const b0 = pick(rng, [5, 7, 9]);
+      const inc = pick(rng, [2, 3, 4]);
+      const out = `${b0} ${1 + inc}`;
+      return {
+        id: nextId('code_output', 'short_circuit'),
+        categoryId: 'code_output',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.control_flow,
+        title: 'stdout-Challenge: Short-Circuit `&&` / `||` Seiteneffekt',
+        type: 'text',
+        prompt: 'Welche zwei Zahlen gibt dieses C-Programm unter Berücksichtigung von Short-Circuit-Auswertung aus?',
+        code: `#include <stdio.h>\n\nint main() {\n    int a = 0, b = ${b0}, c = 1;\n    if (a && ++b) c = 9;\n    if (c || ++b) c += ${inc};\n    printf("%d %d", b, c);\n}`,
+        options: null,
+        placeholder: 'z. B. 5 3',
+        expected: out,
+        expectedIndex: null,
+        acceptedFormats: [`${b0}, ${1 + inc}`],
+        explanation: `1. (a && ++b): Da a == 0 (falsch), bricht && sofort ab → ++b wird NICHT ausgewertet (b = ${b0}, c = 1).\n2. (c || ++b): Da c == 1 (wahr), bricht || sofort ab → ++b wird erneut NICHT ausgewertet; c += ${inc} liefert c = ${1 + inc}.\nAusgabe: ${out}.`,
+        scriptRef: 'Skript Kap. 3.5 · S. 81–88',
+        points: 3,
+        labPreset: null
+      };
+    },
+
+    // 9. shared_ptr::use_count()
+    function genStdoutSharedPtrCount(rng) {
+      const extraCopy = rng() < 0.5;
+      const midCount = extraCopy ? 3 : 2;
+      const out = `1 ${midCount} 1`;
+      const extraLine = extraCopy ? '\n        auto p3 = p2;' : '';
+      return {
+        id: nextId('code_output', 'shared_ptr'),
+        categoryId: 'code_output',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.smart_ptr,
+        title: 'stdout-Challenge: `std::shared_ptr::use_count()` & `weak_ptr`',
+        type: 'text',
+        prompt: 'Welche drei Referenzzähler gibt das folgende C++-Programm auf stdout aus?',
+        code: `#include <iostream>\n#include <memory>\nusing namespace std;\n\nint main() {\n    auto p1 = make_shared<int>(42);\n    cout << p1.use_count() << " ";\n    {\n        auto p2 = p1;${extraLine}\n        weak_ptr<int> w = p1;\n        cout << p1.use_count() << " ";\n    }\n    cout << p1.use_count();\n}`,
+        options: null,
+        placeholder: 'z. B. 1 2 1',
+        expected: out,
+        expectedIndex: null,
+        acceptedFormats: [`1, ${midCount}, 1`],
+        explanation: `• Nach make_shared: use_count = 1.\n• Im inneren Block existieren ${midCount} shared_ptr (weak_ptr w erhöht use_count NICHT!) → ${midCount}.\n• Nach Blockende werden die lokalen shared_ptr zerstört → use_count fällt zurück auf 1.`,
+        scriptRef: 'Skript Kap. 3.3 · S. 70–73',
+        points: 4,
+        labPreset: null
+      };
+    },
+
+    // 10. signed char overflow / 2's complement wrap
+    function genStdoutSignedCharWrap(rng) {
+      const [s0, ds, u0, du] = pick(rng, [
+        [120, 15, 250, 10],
+        [125, 6, 252, 8],
+        [115, 20, 248, 12]
+      ]);
+      const sRes = (s0 + ds) - 256;
+      const uRes = (u0 + du) % 256;
+      const out = `${sRes} ${uRes}`;
+      return {
+        id: nextId('code_output', 'signed_char'),
+        categoryId: 'code_output',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.bits_2comp,
+        title: 'stdout-Challenge: 8-Bit `signed char` vs. `unsigned char` Wrap',
+        type: 'text',
+        prompt: 'Welche zwei Zahlen gibt das folgende C-Programm auf einem 8-Bit-2er-Komplement-System aus?',
+        code: `#include <stdio.h>\n\nint main() {\n    signed char s = ${s0};\n    s = s + ${ds};\n    unsigned char u = ${u0};\n    u = u + ${du};\n    printf("%d %u", (int)s, (unsigned)u);\n}`,
+        options: null,
+        placeholder: 'z. B. -121 4',
+        expected: out,
+        expectedIndex: null,
+        acceptedFormats: [`${sRes}, ${uRes}`],
+        explanation: `• s + ${ds} = ${s0 + ds} (in int berechnet), zurück in 8-Bit signed char konvertiert: ${s0 + ds} − 256 = ${sRes}.\n• u + ${du} = ${u0 + du}, modulo 256 in unsigned char: ${uRes}.\nAusgabe: ${out}.`,
+        scriptRef: 'Skript Kap. 3.1–3.2 · S. 52–60',
+        points: 3,
+        labPreset: { lab: 'bits', data: { val: sRes, shift: 1, op: '&', valB: 0xff } }
+      };
+    },
+
+    // 11. switch missing break fallthrough
+    function genStdoutSwitchFallthrough(rng) {
+      const x = pick(rng, [1, 2]);
+      const expected = x === 2 ? 110 : 111;
+      return {
+        id: nextId('code_output', 'switch_fall'),
+        categoryId: 'code_output',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.control_flow,
+        title: 'stdout-Challenge: `switch` ohne `break` (Fallthrough)',
+        type: 'number',
+        prompt: 'Welche Zahl gibt das C-Programm auf stdout aus?',
+        code: `#include <stdio.h>\n\nint main() {\n    int x = ${x}, sum = 0;\n    switch (x) {\n        case 1: sum += 1;\n        case 2: sum += 10;\n        case 3: sum += 100; break;\n        default: sum += 1000;\n    }\n    printf("%d", sum);\n}`,
+        options: null,
+        placeholder: `z. B. ${expected}`,
+        expected: String(expected),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `Einstieg bei case ${x}. Da vor case 3 kein break steht, fällt die Ausführung durch bis zum break in case 3: sum = ${x === 1 ? '1 + 10 + 100' : '10 + 100'} = ${expected}. default wird nicht erreicht.`,
+        scriptRef: 'Skript Kap. 3.5 · S. 88–90 (GÜ 05)',
+        points: 2,
+        labPreset: null
+      };
+    },
+
+    // 12. for-loop semicolon trap
+    function genStdoutForSemicolon(rng) {
+      const limit = pick(rng, [4, 5, 6]);
+      const out = `${limit + 1} ${limit + 1}`;
+      return {
+        id: nextId('code_output', 'for_semi'),
+        categoryId: 'code_output',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.loops,
+        title: 'stdout-Challenge: `for`-Schleife mit Semikolon-Falle',
+        type: 'text',
+        prompt: 'Achte auf jedes Zeichen in der `for`-Zeile! Welche zwei Zahlen gibt das Programm aus?',
+        code: `#include <stdio.h>\n\nint main() {\n    int i, sum = 0;\n    for (i = 1; i <= ${limit}; i++);\n        sum += i;\n    printf("%d %d", i, sum);\n}`,
+        options: null,
+        placeholder: 'z. B. 5 5',
+        expected: out,
+        expectedIndex: null,
+        acceptedFormats: [`${limit + 1}, ${limit + 1}`],
+        explanation: `Das Semikolon direkt hinter for (i = 1; i <= ${limit}; i++); bildet einen LEEREN Schleifenrumpf! Die Schleife zählt i bis ${limit + 1} hoch und bricht ab. Danach wird sum += i genau EINMAL ausgeführt → i = ${limit + 1}, sum = ${limit + 1}.`,
+        scriptRef: 'Skript Kap. 3.5 · S. 91–96 (KGÜ 2)',
+        points: 3,
+        labPreset: null
+      };
+    },
+
+    // 13. Integer division vs double cast
+    function genStdoutIntDiv(rng) {
+      const a = pick(rng, [5, 7, 9, 11]);
+      const d1 = Math.floor(a / 2).toFixed(1);
+      const d2 = (a / 2).toFixed(1);
+      const out = `${d1} ${d2}`;
+      return {
+        id: nextId('code_output', 'int_div'),
+        categoryId: 'code_output',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.bits_ops,
+        title: 'stdout-Challenge: Integer-Division vs. Cast (KGÜ 2)',
+        type: 'text',
+        prompt: 'Welche exakte Ausgabe (inkl. einer Nachkommastelle) schreibt printf auf stdout?',
+        code: `#include <stdio.h>\n\nint main() {\n    int a = ${a}, b = 2;\n    double d1 = a / b;\n    double d2 = (double)a / b;\n    printf("%.1f %.1f", d1, d2);\n}`,
+        options: null,
+        placeholder: 'z. B. 3.0 3.5',
+        expected: out,
+        expectedIndex: null,
+        acceptedFormats: [`${d1}, ${d2}`],
+        explanation: `a / b dividiert zwei int-Werte ganzzahlig (${a} / 2 = ${Math.floor(a / 2)}), bevor nach double konvertiert wird → ${d1}. Durch (double)a erfolgt Gleitkommadivision → ${d2}.`,
+        scriptRef: 'Skript Kap. 3.4 · S. 74–76 (KGÜ 2.P.a)',
+        points: 2,
+        labPreset: null
+      };
+    },
+
+    // 14. for-loop comma operator & continue
+    function genStdoutForCommaContinue(rng) {
+      const startJ = pick(rng, [6, 8, 9]);
+      let sum = 0;
+      const trace = [];
+      for (let i = 0, j = startJ; i < j; i++, j -= 2) {
+        if (i === 1) {
+          trace.push(`(i=${i}, j=${j}): continue`);
+          continue;
+        }
+        sum += i + j;
+        trace.push(`(i=${i}, j=${j}): sum += ${i + j} → ${sum}`);
+      }
+      return {
+        id: nextId('code_output', 'for_comma'),
+        categoryId: 'code_output',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.loops,
+        title: 'stdout-Challenge: `for` mit Komma-Operator & `continue`',
+        type: 'number',
+        prompt: 'Welchen Wert gibt das folgende C-Programm auf stdout aus?',
+        code: `#include <stdio.h>\n\nint main() {\n    int sum = 0;\n    for (int i = 0, j = ${startJ}; i < j; i++, j -= 2) {\n        if (i == 1) continue;\n        sum += i + j;\n    }\n    printf("%d", sum);\n}`,
+        options: null,
+        placeholder: `z. B. ${sum}`,
+        expected: String(sum),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `Auch bei continue wird der Fortschaltteil (i++, j -= 2) ausgeführt!\nSpur: ${trace.join(' | ')}.\nErgebnis: ${sum}.`,
+        scriptRef: 'Skript Kap. 3.5 · S. 91–96',
+        points: 3,
+        labPreset: null
+      };
+    },
+
+    // 15. C++ RAII constructor/destructor LIFO order
+    function genStdoutRaiiOrder(rng) {
+      const [c1, c2, c3] = pick(rng, [['A', 'B', 'C'], ['X', 'Y', 'Z']]);
+      const out = `+${c1}+${c2}-${c2}+${c3}-${c3}-${c1}`;
+      return {
+        id: nextId('code_output', 'oop_raii'),
+        categoryId: 'code_output',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.structs_oop,
+        title: 'stdout-Challenge: Konstruktor-/Destruktor-Reihenfolge (RAII)',
+        type: 'text',
+        prompt: 'Welche exakte Zeichenfolge schreibt dieses C++-Programm (ohne Leerzeichen) auf stdout?',
+        code: `#include <iostream>\nusing namespace std;\n\nstruct Box {\n    char id;\n    Box(char c) : id(c) { cout << '+' << id; }\n    ~Box() { cout << '-' << id; }\n};\n\nint main() {\n    Box a('${c1}');\n    {\n        Box b('${c2}');\n    }\n    Box c('${c3}');\n}`,
+        options: null,
+        placeholder: `z. B. +${c1}+${c2}-${c2}...`,
+        expected: out,
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `Stack-Objekte werden beim Verlassen ihres Scopes in umgekehrter Konstruktionsreihenfolge (LIFO) zerstört: +${c1} → innerer Block +${c2}, -${c2} → +${c3} → Ende von main: zuerst -${c3}, zuletzt -${c1}.`,
+        scriptRef: 'Skript Kap. 5.4 · S. 139–146',
+        points: 3,
+        labPreset: null
+      };
+    }
+  ];
+
+  function generateCodeOutputCategory(rng, forcedIndex) {
+    if (typeof forcedIndex === 'number' && forcedIndex >= 0 && forcedIndex < CODE_OUTPUT_GENERATORS.length) {
+      return CODE_OUTPUT_GENERATORS[forcedIndex](rng);
+    }
+    return pick(rng, CODE_OUTPUT_GENERATORS)(rng);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Public Question & Exam Generators
+  // ---------------------------------------------------------------------------
+
+  const CATEGORY_DISPATCH = {
+    quicksort: generateQuicksortCategory,
+    binsearch_fastpow: generateBinsearchFastpowCategory,
+    pointers_memory: generatePointersMemoryCategory,
+    bits_control: generateBitsControlCategory,
+    complexity: generateComplexityCategory,
+    trees_linear: generateTreesLinearCategory,
+    graphs_design: generateGraphsDesignCategory,
+    code_output: generateCodeOutputCategory
+  };
+
+  function generateQuestion(categoryId, rng) {
+    const r = makeRng(rng);
+    let targetCat = categoryId;
+    if (!targetCat || targetCat === 'all' || targetCat === 'mixed') {
+      targetCat = pick(r, CATEGORIES).id;
+    }
+    const fn = CATEGORY_DISPATCH[targetCat];
+    if (!fn) {
+      throw new Error(`Unbekannte Quiz-Kategorie: ${String(categoryId)}`);
+    }
+    return fn(r);
+  }
+
+  function buildUniqueForCategory(categoryId, seenPrompts, r, extraArg) {
+    const fn = CATEGORY_DISPATCH[categoryId];
+    for (let attempt = 0; attempt < 25; attempt++) {
+      const q = extraArg !== undefined ? fn(r, extraArg) : fn(r);
+      const key = `${q.prompt}\n---\n${q.code || ''}`;
+      if (!seenPrompts.has(key)) {
+        seenPrompts.add(key);
+        return q;
+      }
+    }
+    // Fallback: return freshly generated question even if prompt structure repeated
+    return extraArg !== undefined ? fn(r, extraArg) : fn(r);
+  }
+
+  function generateExam(count = 18, rng) {
+    const r = makeRng(rng);
+    const total = Math.max(1, Math.floor(Number(count) || 18));
+    const seenPrompts = new Set();
+    const exam = [];
+
+    if (total === 18) {
+      // Balanced 90-min Dynexite exam: m1: 4, m2: 4, m3: 5, m4: 5 (18 questions, ~56–62 points)
+      // m1 (4): 2 pointers_memory + 2 bits_control
+      exam.push(buildUniqueForCategory('pointers_memory', seenPrompts, r));
+      exam.push(buildUniqueForCategory('pointers_memory', seenPrompts, r));
+      exam.push(buildUniqueForCategory('bits_control', seenPrompts, r));
+      exam.push(buildUniqueForCategory('bits_control', seenPrompts, r));
+
+      // m2 (4): 4 distinct stdout-Challenge templates
+      const codeIndices = shuffle(r, Array.from({ length: CODE_OUTPUT_GENERATORS.length }, (_, i) => i)).slice(0, 4);
+      codeIndices.forEach((idx) => {
+        exam.push(buildUniqueForCategory('code_output', seenPrompts, r, idx));
+      });
+
+      // m3 (5): 1 Quicksort + 1 Heapsort + 2 binsearch_fastpow + 1 complexity (or 1+1+1+2)
+      exam.push(buildUniqueForCategory('quicksort', seenPrompts, r, 'qs'));
+      exam.push(buildUniqueForCategory('quicksort', seenPrompts, r, 'hs'));
+      exam.push(buildUniqueForCategory('binsearch_fastpow', seenPrompts, r));
+      exam.push(buildUniqueForCategory('complexity', seenPrompts, r));
+      exam.push(buildUniqueForCategory(r() < 0.5 ? 'binsearch_fastpow' : 'complexity', seenPrompts, r));
+
+      // m4 (5): 3 trees_linear + 2 graphs_design
+      exam.push(buildUniqueForCategory('trees_linear', seenPrompts, r));
+      exam.push(buildUniqueForCategory('trees_linear', seenPrompts, r));
+      exam.push(buildUniqueForCategory('trees_linear', seenPrompts, r));
+      exam.push(buildUniqueForCategory('graphs_design', seenPrompts, r));
+      exam.push(buildUniqueForCategory('graphs_design', seenPrompts, r));
+
+      return exam;
+    }
+
+    // General count: cycle proportionally across modules m1, m2, m3, m4
+    const modulePools = {
+      m1: ['pointers_memory', 'bits_control'],
+      m2: ['code_output'],
+      m3: ['quicksort', 'binsearch_fastpow', 'complexity'],
+      m4: ['trees_linear', 'graphs_design']
+    };
+    const moduleOrder = ['m1', 'm2', 'm3', 'm4'];
+    for (let i = 0; i < total; i++) {
+      const mod = moduleOrder[i % moduleOrder.length];
+      const cat = pick(r, modulePools[mod]);
+      exam.push(buildUniqueForCategory(cat, seenPrompts, r));
+    }
+    return exam;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Answer Normalization & Checking
+  // ---------------------------------------------------------------------------
+
+  function collapseSpaces(str) {
+    return String(str).trim().replace(/\s+/g, ' ');
+  }
+
+  function parseStrictNumber(raw) {
+    if (typeof raw === 'number') {
+      return Number.isFinite(raw) ? raw : null;
+    }
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return null;
+    // Allow German decimal comma only if it's a single decimal number (not a comma-separated list)
+    const normalized = /^[+-]?\d+,\d+$/.test(s) ? s.replace(',', '.') : s;
+    if (!/^[+-]?(\d+(\.\d+)?|\.\d+)$/.test(normalized)) return null;
+    const n = Number(normalized);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function normalizeSequence(raw) {
+    let s = String(raw == null ? '' : raw).trim();
+    // Strip single matching outer pair of brackets/parens/braces
+    if (
+      (s.startsWith('[') && s.endsWith(']')) ||
+      (s.startsWith('(') && s.endsWith(')')) ||
+      (s.startsWith('{') && s.endsWith('}'))
+    ) {
+      s = s.slice(1, -1).trim();
+    }
+    s = s.replace(/->|→/g, ' ');
+    const tokens = s
+      .split(/[\s,;]+/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+    return tokens.join(' ').toLowerCase();
+  }
+
+  function isHexCandidate(str) {
+    return /^0x[0-9a-f]+$/i.test(String(str).trim());
+  }
+
+  function parseHexValue(str) {
+    const s = String(str == null ? '' : str).trim();
+    if (!/^(0x)?[0-9a-f]+$/i.test(s)) return null;
+    return parseInt(s.replace(/^0x/i, ''), 16);
+  }
+
+  function isBinaryCandidate(str) {
+    const s = String(str).trim().replace(/^0b/i, '').replace(/[\s_]+/g, '');
+    return s.length >= 4 && /^[01]+$/.test(s);
+  }
+
+  function normalizeBinary(str) {
+    const s = String(str == null ? '' : str).trim().replace(/^0b/i, '').replace(/[\s_]+/g, '');
+    if (!/^[01]+$/.test(s)) return null;
+    return s;
+  }
+
+  function isBigOCandidate(str) {
+    return /^[oOΩΘ]\s*\(/.test(String(str).trim());
+  }
+
+  function normalizeBigO(str) {
+    let s = String(str == null ? '' : str).trim().toLowerCase();
+    // Normalize unicode superscripts & operators without eating outer closing parens
+    s = s
+      .replace(/²/g, '^2')
+      .replace(/³/g, '^3')
+      .replace(/⁴/g, '^4')
+      .replace(/ⁿ/g, '^n')
+      .replace(/₂/g, '2')
+      .replace(/₁₀/g, '10')
+      .replace(/√\s*\(?\s*n\s*\)?/g, 'sqrt(n)')
+      .replace(/[·×*]/g, '')
+      .replace(/\s+/g, '')
+      .replace(/\|([a-z])\|/g, '$1')
+      .replace(/(?:log_?2|log_?10|ld)(?:\(n\)|n)/g, 'logn')
+      .replace(/log\(n\)/g, 'logn')
+      .replace(/log\(([a-z])\)/g, 'log$1')
+      .replace(/n\*?n(?!\^)/g, 'n^2');
+    return s;
+  }
+
+  function checkAnswer(question, rawUserAnswer) {
+    if (!question || typeof question !== 'object') {
+      return { correct: false, normalizedUser: '', expectedDisplay: '' };
+    }
+
+    const expectedDisplay = question.expected != null ? String(question.expected) : '';
+
+    if (rawUserAnswer === null || rawUserAnswer === undefined) {
+      return { correct: false, normalizedUser: '', expectedDisplay };
+    }
+
+    // Multiple Choice
+    if (question.type === 'mc') {
+      const options = Array.isArray(question.options) ? question.options : [];
+      const expectedIdx = typeof question.expectedIndex === 'number'
+        ? question.expectedIndex
+        : options.indexOf(expectedDisplay);
+
+      if (typeof rawUserAnswer === 'number') {
+        const valid = Number.isInteger(rawUserAnswer) && rawUserAnswer >= 0 && rawUserAnswer < options.length;
+        const chosen = valid ? options[rawUserAnswer] : String(rawUserAnswer);
+        return {
+          correct: valid && rawUserAnswer === expectedIdx,
+          normalizedUser: chosen,
+          expectedDisplay
+        };
+      }
+
+      const trimmed = collapseSpaces(rawUserAnswer);
+      if (!trimmed) {
+        return { correct: false, normalizedUser: '', expectedDisplay };
+      }
+
+      const lower = trimmed.toLowerCase();
+      // 1. Check if rawUserAnswer matches any option text directly (avoids index/option collisions like '1' vs index 1)
+      const matchedOptIdx = options.findIndex((opt) => collapseSpaces(opt).toLowerCase() === lower);
+      if (matchedOptIdx !== -1) {
+        return {
+          correct: matchedOptIdx === expectedIdx,
+          normalizedUser: options[matchedOptIdx],
+          expectedDisplay
+        };
+      }
+
+      // 2. Otherwise check 0-based index string "0".."3"
+      if (/^[0-9]+$/.test(trimmed)) {
+        const idx = Number(trimmed);
+        if (idx >= 0 && idx < options.length) {
+          return {
+            correct: idx === expectedIdx,
+            normalizedUser: options[idx],
+            expectedDisplay
+          };
+        }
+      }
+
+      // 3. Otherwise check letter A..D
+      if (/^[a-d]$/i.test(trimmed)) {
+        const idx = lower.charCodeAt(0) - 97;
+        if (idx >= 0 && idx < options.length) {
+          return {
+            correct: idx === expectedIdx,
+            normalizedUser: options[idx],
+            expectedDisplay
+          };
+        }
+      }
+
+      return { correct: false, normalizedUser: trimmed, expectedDisplay };
+    }
+
+    const userRawStr = String(rawUserAnswer).trim();
+    if (!userRawStr) {
+      return { correct: false, normalizedUser: '', expectedDisplay };
+    }
+
+    const candidates = [expectedDisplay].concat(
+      Array.isArray(question.acceptedFormats) ? question.acceptedFormats.map(String) : []
+    );
+
+    // Numeric questions
+    if (question.type === 'number') {
+      const userNum = parseStrictNumber(userRawStr);
+      if (userNum !== null) {
+        for (let i = 0; i < candidates.length; i++) {
+          const candNum = parseStrictNumber(candidates[i]);
+          if (candNum !== null && Math.abs(userNum - candNum) < 1e-9) {
+            return {
+              correct: true,
+              normalizedUser: String(userNum),
+              expectedDisplay
+            };
+          }
+        }
+      }
+      return {
+        correct: false,
+        normalizedUser: collapseSpaces(userRawStr),
+        expectedDisplay
+      };
+    }
+
+    // Text questions (sequences, hex, binary, O-notation, C/C++ stdout)
+    const userCollapsed = collapseSpaces(userRawStr);
+    const userLower = userCollapsed.toLowerCase();
+
+    // 1. Direct collapsed-whitespace match
+    for (let i = 0; i < candidates.length; i++) {
+      const cand = collapseSpaces(candidates[i]);
+      if (question.caseSensitive ? userCollapsed === cand : userLower === cand.toLowerCase()) {
+        return { correct: true, normalizedUser: userCollapsed, expectedDisplay };
+      }
+    }
+
+    // 2. Hex comparison (ONLY when an expected candidate is explicitly 0x-prefixed)
+    const hexCandidates = candidates.filter(isHexCandidate);
+    if (hexCandidates.length > 0) {
+      const userHex = parseHexValue(userRawStr);
+      if (userHex !== null) {
+        for (let i = 0; i < hexCandidates.length; i++) {
+          if (userHex === parseHexValue(hexCandidates[i])) {
+            return {
+              correct: true,
+              normalizedUser: formatHex8(userHex),
+              expectedDisplay
+            };
+          }
+        }
+      }
+    }
+
+    // 3. Binary comparison (when candidate is an explicit binary string)
+    const binCandidates = candidates.filter((c) => /^0b[01\s_]+$/i.test(c.trim()) || (isBinaryCandidate(c) && !isHexCandidate(c) && c.trim().length >= 8));
+    if (binCandidates.length > 0) {
+      const userBin = normalizeBinary(userRawStr);
+      if (userBin !== null) {
+        for (let i = 0; i < binCandidates.length; i++) {
+          if (userBin === normalizeBinary(binCandidates[i])) {
+            return { correct: true, normalizedUser: userBin, expectedDisplay };
+          }
+        }
+      }
+    }
+
+    // 4. Asymptotic O-Notation comparison
+    const bigOCandidates = candidates.filter(isBigOCandidate);
+    if (bigOCandidates.length > 0) {
+      const userBigO = normalizeBigO(userRawStr);
+      for (let i = 0; i < bigOCandidates.length; i++) {
+        if (userBigO === normalizeBigO(bigOCandidates[i])) {
+          return { correct: true, normalizedUser: userCollapsed, expectedDisplay };
+        }
+      }
+    }
+
+    // 5. Sequence / Array / Traversal / Multi-token stdout normalization
+    if (!question.caseSensitive) {
+      const userSeq = normalizeSequence(userRawStr);
+      for (let i = 0; i < candidates.length; i++) {
+        const candSeq = normalizeSequence(candidates[i]);
+        if (candSeq && userSeq === candSeq) {
+          return { correct: true, normalizedUser: userSeq, expectedDisplay };
+        }
+      }
+    }
+
+    return {
+      correct: false,
+      normalizedUser: userCollapsed,
+      expectedDisplay
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // RWTH Grade Estimation
+  // ---------------------------------------------------------------------------
+
+  function estimateGrade(scoreRatio) {
+    const r = Number.isFinite(scoreRatio) ? Math.max(0, Math.min(1, scoreRatio)) : 0;
+    const scale = [
+      { min: 0.95, grade: '1,0', description: 'sehr gut' },
+      { min: 0.90, grade: '1,3', description: 'sehr gut' },
+      { min: 0.85, grade: '1,7', description: 'gut' },
+      { min: 0.80, grade: '2,0', description: 'gut' },
+      { min: 0.75, grade: '2,3', description: 'gut' },
+      { min: 0.70, grade: '2,7', description: 'befriedigend' },
+      { min: 0.65, grade: '3,0', description: 'befriedigend' },
+      { min: 0.60, grade: '3,3', description: 'befriedigend' },
+      { min: 0.55, grade: '3,7', description: 'ausreichend' },
+      { min: 0.50, grade: '4,0', description: 'ausreichend' }
+    ];
+    const hit = scale.find((row) => r >= row.min);
+    const passed = r >= 0.50;
+    const grade = hit ? hit.grade : '5,0';
+    const description = hit ? hit.description : 'nicht bestanden';
+    const label = passed ? `${grade} (${description})` : '5,0 (nicht bestanden)';
+
+    return {
+      grade,
+      label,
+      description,
+      passed,
+      percent: Math.round(r * 100),
+      toString() {
+        return label;
+      }
+    };
+  }
+
+  const QUIZZES = {
+    CATEGORIES,
+    CUSTOM_SLOT,
+    generateQuestion,
+    generateExam,
+    checkAnswer,
+    estimateGrade
+  };
+
+  global.GGI1 = global.GGI1 || {};
+  global.GGI1.QUIZZES = QUIZZES;
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = QUIZZES;
+  }
+})(typeof window !== 'undefined' ? window : globalThis);

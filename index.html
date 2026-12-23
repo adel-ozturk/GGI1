@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Lernplan, Algorithmen-Visualisierung und Klausurtrainer für Grundgebiete der Informatik 1.">
+  <meta name="theme-color" content="#13202D">
+  <title>GGI 1 · Lern- &amp; Dynexite-Trainer</title>
+  <link rel="icon" type="image/svg+xml" href="assets/icons/icon.svg">
+  <link rel="manifest" href="manifest.webmanifest">
+  <script>
+    (function () {
+      try {
+        var raw = localStorage.getItem('ggi1_trainer_v1');
+        if (!raw) return;
+        var parsed = JSON.parse(raw);
+        if (parsed && parsed.settings && parsed.settings.theme === 'dark') {
+          document.documentElement.setAttribute('data-theme', 'dark');
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', '#080C12');
+        }
+      } catch (_e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="styles/app.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-canvas">Direkt zum Arbeitsbereich</a>
+
+  <div class="app-shell">
+    <aside class="rail" id="app-rail" aria-label="Hauptnavigation">
+      <div class="rail-brand">
+        <span class="rail-brand-mark" aria-hidden="true">
+          <svg class="brand-svg" viewBox="0 0 36 36" fill="none">
+            <rect x="1.5" y="1.5" width="33" height="33" rx="7" fill="#1B2B3C" stroke="#2E445C" stroke-width="1.5"/>
+            <path d="M18.5 11.5H12.5C10.5 11.5 9.5 12.7 9.5 14.5V21.5C9.5 23.3 10.5 24.5 12.5 24.5H18.5V18.5H14.5" stroke="#EDF2F7" stroke-width="2.4" stroke-linecap="square" stroke-linejoin="miter"/>
+            <path d="M23 14.2L26 11.5V24.5" stroke="#53A8FF" stroke-width="2.4" stroke-linecap="square" stroke-linejoin="miter"/>
+            <line x1="22.5" y1="24.5" x2="29" y2="24.5" stroke="#53A8FF" stroke-width="2" stroke-linecap="square"/>
+          </svg>
+        </span>
+        <div class="rail-brand-text">
+          <span class="rail-brand-title">GGI 1 · Trainer</span>
+          <span class="rail-brand-sub">Informatik 1</span>
+        </div>
+      </div>
+
+      <nav class="rail-nav" aria-label="Arbeitsbereiche">
+        <button type="button" class="rail-item is-active" data-view="overview" aria-current="page">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1"/>
+            <rect x="14" y="3" width="7" height="7" rx="1"/>
+            <rect x="3" y="14" width="7" height="7" rx="1"/>
+            <rect x="14" y="14" width="7" height="7" rx="1"/>
+          </svg>
+          <span class="rail-item-label">Übersicht</span>
+        </button>
+
+        <button type="button" class="rail-item" data-view="syllabus">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 6h11"/>
+            <path d="M9 12h11"/>
+            <path d="M9 18h11"/>
+            <path d="M4 6l1 1 2-2"/>
+            <path d="M4 12l1 1 2-2"/>
+            <circle cx="5" cy="18" r="1"/>
+          </svg>
+          <span class="rail-item-label">Lernplan &amp; Quellen</span>
+        </button>
+
+        <button type="button" class="rail-item" data-view="lab">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="5" r="2.5"/>
+            <circle cx="6" cy="18" r="2.5"/>
+            <circle cx="18" cy="18" r="2.5"/>
+            <path d="M10.6 7.1L7.4 15.8"/>
+            <path d="M13.4 7.1L16.6 15.8"/>
+          </svg>
+          <span class="rail-item-label">Algorithmen-Labor</span>
+        </button>
+
+        <button type="button" class="rail-item" data-view="trainer">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/>
+            <circle cx="12" cy="12" r="5"/>
+            <circle cx="12" cy="12" r="1.5"/>
+          </svg>
+          <span class="rail-item-label">Dynexite-Trainer</span>
+          <span class="rail-badge" id="nav-badge-mistakes" hidden>0</span>
+        </button>
+
+        <button type="button" class="rail-item" data-view="reference">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3l8 4v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V7l8-4z"/>
+            <path d="M12 8v5"/>
+            <circle cx="12" cy="16.5" r="0.6" fill="currentColor"/>
+          </svg>
+          <span class="rail-item-label">Prüfungsfallen &amp; Matrix</span>
+        </button>
+      </nav>
+
+      <div class="rail-timer" role="region" aria-label="Fokus-Timer">
+        <div class="rail-timer-head">
+          <span class="rail-timer-label">Fokus-Timer</span>
+          <div class="rail-timer-modes" role="group" aria-label="Timer-Dauer wählen">
+            <button type="button" class="rail-mode-btn is-active" id="timer-mode-25" aria-pressed="true">25m</button>
+            <button type="button" class="rail-mode-btn" id="timer-mode-90" aria-pressed="false">90m</button>
+          </div>
+        </div>
+        <div class="rail-timer-display" id="timer-display">25:00</div>
+        <div class="rail-timer-controls">
+          <button type="button" class="rail-timer-btn rail-timer-btn--primary" id="timer-toggle">Start</button>
+          <button type="button" class="rail-timer-btn" id="timer-reset">Reset</button>
+        </div>
+      </div>
+
+      <div class="rail-footer">
+        <button type="button" class="rail-sync-btn" id="sync-open-btn">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 0 0-15.5-6.3L3 8"/>
+            <path d="M3 3v5h5"/>
+            <path d="M3 12a9 9 0 0 0 15.5 6.3L21 16"/>
+            <path d="M16 16h5v5"/>
+          </svg>
+          <span class="rail-sync-label">Sync &amp; Backup</span>
+          <span class="sync-dot" id="sync-status-dot" data-status="idle" aria-hidden="true"></span>
+        </button>
+      </div>
+    </aside>
+
+    <div class="rail-backdrop" id="rail-backdrop" hidden></div>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="menu-toggle" id="menu-toggle" aria-label="Navigation öffnen" aria-controls="app-rail" aria-expanded="false">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="4" y1="7" x2="20" y2="7"/>
+              <line x1="4" y1="12" x2="20" y2="12"/>
+              <line x1="4" y1="17" x2="20" y2="17"/>
+            </svg>
+          </button>
+          <h1 class="topbar-title" id="topbar-title">Übersicht</h1>
+        </div>
+
+        <div class="topbar-utils">
+          <button type="button" class="util-pill" id="countdown-pill" title="Klausurtermine &amp; Fortschritt anzeigen">
+            <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="17" rx="2"/>
+              <line x1="8" y1="2" x2="8" y2="6"/>
+              <line x1="16" y1="2" x2="16" y2="6"/>
+              <line x1="3" y1="10" x2="21" y2="10"/>
+            </svg>
+            <span class="util-pill-text">Termin einstellen</span>
+          </button>
+
+          <button type="button" class="util-pill util-pill--mistakes" id="mistake-pill" title="Direkt zur Fehler-Queue springen">
+            <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"/>
+              <line x1="12" y1="8" x2="12" y2="12.5"/>
+              <circle cx="12" cy="16" r="0.6" fill="currentColor"/>
+            </svg>
+            <span class="util-pill-text">Fehler-Queue: 0</span>
+          </button>
+
+          <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Zum dunklen Design wechseln" aria-pressed="false">
+            <svg class="icon icon--sm icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
+            </svg>
+            <svg class="icon icon--sm icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"/>
+              <line x1="12" y1="2" x2="12" y2="5"/>
+              <line x1="12" y1="19" x2="12" y2="22"/>
+              <line x1="4.9" y1="4.9" x2="7.1" y2="7.1"/>
+              <line x1="16.9" y1="16.9" x2="19.1" y2="19.1"/>
+              <line x1="2" y1="12" x2="5" y2="12"/>
+              <line x1="19" y1="12" x2="22" y2="12"/>
+              <line x1="4.9" y1="19.1" x2="7.1" y2="16.9"/>
+              <line x1="16.9" y1="7.1" x2="19.1" y2="4.9"/>
+            </svg>
+            <span class="theme-toggle-label">Dunkel</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="main-canvas" id="main-canvas" tabindex="-1">
+        <section id="view-overview" class="view is-active" aria-label="Übersicht"></section>
+        <section id="view-syllabus" class="view" aria-label="Lernplan und Quellen" hidden></section>
+        <section id="view-lab" class="view" aria-label="Algorithmen-Labor" hidden></section>
+        <section id="view-trainer" class="view" aria-label="Dynexite-Trainer" hidden></section>
+        <section id="view-reference" class="view" aria-label="Prüfungsfallen und Komplexitäts-Matrix" hidden></section>
+      </main>
+    </div>
+  </div>
+
+  <dialog id="sync-dialog" class="modal-dialog" aria-labelledby="sync-dialog-title">
+    <div class="modal-header">
+      <h2 class="modal-title" id="sync-dialog-title">Sync &amp; Backup</h2>
+      <button type="button" class="icon-btn" id="sync-close-btn" aria-label="Dialog schließen">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="6" y1="6" x2="18" y2="18"/>
+          <line x1="18" y1="6" x2="6" y2="18"/>
+        </svg>
+      </button>
+    </div>
+    <div id="sync-dialog-body" class="modal-body"></div>
+  </dialog>
+
+  <div id="live-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+  <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="false"></div>
+
+  <script src="data/syllabus.js"></script>
+  <script src="data/cheatsheet.js"></script>
+  <script src="js/algos.js"></script>
+  <script src="data/quizzes.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/sync.js"></script>
+  <script src="js/lab.js"></script>
+  <script src="js/trainer.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

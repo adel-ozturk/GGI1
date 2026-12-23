@@ -1,0 +1,1657 @@
+(function (global) {
+  'use strict';
+
+  const GGI1 = (global.GGI1 = global.GGI1 || {});
+
+  function escHtml(value) {
+    if (GGI1.UI && typeof GGI1.UI.escHtml === 'function') {
+      return GGI1.UI.escHtml(value);
+    }
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function svgIcon(name, sizeClass) {
+    if (GGI1.UI && typeof GGI1.UI.svgIcon === 'function') {
+      return GGI1.UI.svgIcon(name, sizeClass);
+    }
+    return '';
+  }
+
+  function showToast(msg, variant) {
+    if (GGI1.APP && typeof GGI1.APP.toast === 'function') {
+      GGI1.APP.toast(msg, variant || 'info');
+    }
+  }
+
+  function announce(msg) {
+    if (typeof document === 'undefined') return;
+    const el = document.getElementById('live-announcer');
+    if (el) {
+      el.textContent = '';
+      setTimeout(() => {
+        el.textContent = msg;
+      }, 20);
+    }
+  }
+
+  function formatClock(totalSeconds) {
+    const sec = Math.max(0, Math.floor(totalSeconds));
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+  }
+
+  function formatInlineCode(str) {
+    return escHtml(str || '').replace(/`([^`]+)`/g, '<code>$1</code>');
+  }
+
+  function formatMultiline(text) {
+    return formatInlineCode(text).replace(/\n/g, '<br>');
+  }
+
+  function formatDateShort(iso) {
+    if (!iso) return '–';
+    try {
+      const d = new Date(iso);
+      return d.toLocaleDateString('de-DE', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    } catch (_e) {
+      return String(iso).slice(0, 10);
+    }
+  }
+
+  function getCategoryLabel(catId) {
+    const QUIZZES = GGI1.QUIZZES;
+    if (!QUIZZES || !Array.isArray(QUIZZES.CATEGORIES)) return catId || 'Gemischt';
+    const found = QUIZZES.CATEGORIES.find((c) => c.id === catId);
+    return found ? found.short : catId || 'Gemischt';
+  }
+
+  function getModuleLabel(modId) {
+    const SYLLABUS = GGI1.SYLLABUS;
+    if (SYLLABUS && Array.isArray(SYLLABUS.modules)) {
+      const m = SYLLABUS.modules.find((mod) => mod.id === modId);
+      if (m) return m.short + ' · ' + m.title;
+    }
+    return String(modId || '').toUpperCase();
+  }
+
+  const EXAM_DURATION_SEC = 90 * 60;
+
+  let containerEl = null;
+  let examTimerId = null;
+
+  const state = {
+    mode: 'drill', // 'drill' | 'mistakes' | 'exam'
+
+    // Fokus-Drill state
+    drillCategory: 'all',
+    drillQuestion: null,
+    drillUserAnswer: '',
+    drillSelectedIdx: null,
+    drillResult: null, // { correct, normalizedUser, expectedDisplay, addedToMistakes, removedFromMistakes }
+    drillSessionCount: 0,
+    drillSessionCorrect: 0,
+
+    // Mistake Queue state
+    mistakeIndex: 0,
+    mistakeQuestion: null, // snapshot kept visible after answering right so user can read explanation
+    mistakeUserAnswer: '',
+    mistakeSelectedIdx: null,
+    mistakeResult: null,
+    confirmClearMistakes: false,
+
+    // 90-Minute Exam state
+    exam: null,
+    /* exam shape:
+       {
+         status: 'running' | 'finished',
+         questions: [...],
+         currentIndex: 0,
+         answers: {},       // index -> string | number
+         flagged: {},       // index -> boolean
+         remainingSec: 5400,
+         startedAt: Date.now(),
+         confirmAction: null | 'submit' | 'abort',
+         reviewFilter: 'all' | 'wrong',
+         summary: null      // computed on finish
+       }
+    */
+    shouldFocusInput: false
+  };
+
+  function clearExamInterval() {
+    if (examTimerId) {
+      clearInterval(examTimerId);
+      examTimerId = null;
+    }
+  }
+
+  function loadNextDrillQuestion() {
+    const QUIZZES = GGI1.QUIZZES;
+    if (!QUIZZES) return;
+    state.drillQuestion = QUIZZES.generateQuestion(state.drillCategory);
+    state.drillUserAnswer = '';
+    state.drillSelectedIdx = null;
+    state.drillResult = null;
+    state.shouldFocusInput = state.drillQuestion.type !== 'mc';
+  }
+
+  function syncMistakeQuestion(preserveAnswered) {
+    if (preserveAnswered && state.mistakeResult) return;
+    const STORE = GGI1.STORE;
+    const mistakes = STORE ? STORE.getState().mistakes : [];
+    if (mistakes.length === 0) {
+      state.mistakeIndex = 0;
+      state.mistakeQuestion = null;
+      state.mistakeUserAnswer = '';
+      state.mistakeSelectedIdx = null;
+      state.mistakeResult = null;
+      return;
+    }
+    if (state.mistakeIndex >= mistakes.length) {
+      state.mistakeIndex = 0;
+    }
+    state.mistakeQuestion = mistakes[state.mistakeIndex];
+    state.mistakeUserAnswer = '';
+    state.mistakeSelectedIdx = null;
+    state.mistakeResult = null;
+    state.shouldFocusInput = state.mistakeQuestion && state.mistakeQuestion.type !== 'mc';
+  }
+
+  function evaluateActiveQuestion(rawAnswer, selectedIdx) {
+    const QUIZZES = GGI1.QUIZZES;
+    const STORE = GGI1.STORE;
+    if (!QUIZZES || !STORE) return;
+
+    const isMistakeMode = state.mode === 'mistakes';
+    const q = isMistakeMode ? state.mistakeQuestion : state.drillQuestion;
+    if (!q) return;
+
+    const alreadyChecked = isMistakeMode ? Boolean(state.mistakeResult) : Boolean(state.drillResult);
+    if (alreadyChecked) return;
+
+    const check = QUIZZES.checkAnswer(q, rawAnswer);
+    const storeRes = STORE.recordDrillResult(q, check.correct);
+
+    if (isMistakeMode) {
+      state.mistakeUserAnswer = typeof rawAnswer === 'number' && q.options ? q.options[rawAnswer] : String(rawAnswer || '');
+      state.mistakeSelectedIdx = typeof selectedIdx === 'number' ? selectedIdx : null;
+      state.mistakeResult = Object.assign({}, check, storeRes);
+      if (check.correct && storeRes.removedFromMistakes) {
+        showToast('Gelöst! Aufgabe aus der Fehler-Queue entfernt.', 'ok');
+      } else if (!check.correct) {
+        showToast('Noch nicht ganz, Aufgabe bleibt in der Fehler-Queue.', 'warn');
+      }
+    } else {
+      state.drillUserAnswer = typeof rawAnswer === 'number' && q.options ? q.options[rawAnswer] : String(rawAnswer || '');
+      state.drillSelectedIdx = typeof selectedIdx === 'number' ? selectedIdx : null;
+      state.drillResult = Object.assign({}, check, storeRes);
+      state.drillSessionCount += 1;
+      if (check.correct) {
+        state.drillSessionCorrect += 1;
+        if (storeRes.removedFromMistakes) {
+          showToast('Richtig und aus der Fehler-Queue entfernt.', 'ok');
+        }
+      } else if (storeRes.addedToMistakes) {
+        showToast('Aufgabe zur Fehler-Queue hinzugefügt.', 'warn');
+      }
+    }
+
+    announce(check.correct ? 'Antwort korrekt.' : 'Antwort nicht korrekt. Musterlösung: ' + check.expectedDisplay);
+    render();
+  }
+
+  function startNewExam() {
+    const QUIZZES = GGI1.QUIZZES;
+    if (!QUIZZES) return;
+    clearExamInterval();
+    const questions = QUIZZES.generateExam(18);
+    state.mode = 'exam';
+    state.exam = {
+      status: 'running',
+      questions,
+      currentIndex: 0,
+      answers: {},
+      flagged: {},
+      remainingSec: EXAM_DURATION_SEC,
+      startedAt: Date.now(),
+      confirmAction: null,
+      reviewFilter: 'all',
+      summary: null
+    };
+
+    examTimerId = setInterval(() => {
+      if (!state.exam || state.exam.status !== 'running') {
+        clearExamInterval();
+        return;
+      }
+      state.exam.remainingSec = Math.max(0, state.exam.remainingSec - 1);
+      const clockEl = document.getElementById('exam-clock-display');
+      if (clockEl) {
+        clockEl.textContent = formatClock(state.exam.remainingSec);
+        clockEl.classList.toggle('is-low', state.exam.remainingSec <= 600);
+      }
+      if (state.exam.remainingSec <= 0) {
+        showToast('Zeit abgelaufen, Klausur wird automatisch ausgewertet.', 'warn');
+        finishExam();
+      }
+    }, 1000);
+
+    state.shouldFocusInput = questions[0] && questions[0].type !== 'mc';
+    render();
+  }
+
+  function finishExam() {
+    if (!state.exam || state.exam.status !== 'running') return;
+    clearExamInterval();
+
+    const QUIZZES = GGI1.QUIZZES;
+    const STORE = GGI1.STORE;
+    const exam = state.exam;
+    const durationSec = Math.min(EXAM_DURATION_SEC, Math.max(1, EXAM_DURATION_SEC - exam.remainingSec));
+
+    let totalPoints = 0;
+    let maxPoints = 0;
+    let correctCount = 0;
+    const moduleBreakdown = {
+      m1: { score: 0, maxScore: 0, correct: 0, total: 0 },
+      m2: { score: 0, maxScore: 0, correct: 0, total: 0 },
+      m3: { score: 0, maxScore: 0, correct: 0, total: 0 },
+      m4: { score: 0, maxScore: 0, correct: 0, total: 0 }
+    };
+    const topicPerformance = {};
+    const evaluated = [];
+
+    exam.questions.forEach((q, idx) => {
+      const rawAns = exam.answers[idx];
+      const hasAnswer = rawAns !== undefined && rawAns !== null && String(rawAns).trim() !== '';
+      const check = hasAnswer
+        ? QUIZZES.checkAnswer(q, rawAns)
+        : { correct: false, normalizedUser: '', expectedDisplay: String(q.expected || '') };
+
+      const pts = Number(q.points) || 3;
+      maxPoints += pts;
+      if (check.correct) {
+        totalPoints += pts;
+        correctCount += 1;
+      }
+
+      const mod = q.moduleId || 'm1';
+      if (!moduleBreakdown[mod]) {
+        moduleBreakdown[mod] = { score: 0, maxScore: 0, correct: 0, total: 0 };
+      }
+      moduleBreakdown[mod].maxScore += pts;
+      moduleBreakdown[mod].total += 1;
+      if (check.correct) {
+        moduleBreakdown[mod].score += pts;
+        moduleBreakdown[mod].correct += 1;
+      }
+
+      if (q.topicId) {
+        if (!topicPerformance[q.topicId]) {
+          topicPerformance[q.topicId] = { correct: 0, total: 0 };
+        }
+        topicPerformance[q.topicId].total += 1;
+        if (check.correct) topicPerformance[q.topicId].correct += 1;
+      }
+
+      // Record mistakes & drill stats cleanly in STORE
+      if (STORE) {
+        STORE.recordDrillResult(q, check.correct);
+      }
+
+      evaluated.push({
+        index: idx,
+        question: q,
+        rawAnswer: rawAns,
+        hasAnswer,
+        check,
+        pointsEarned: check.correct ? pts : 0,
+        pointsMax: pts
+      });
+    });
+
+    // Auto-flag weak topics (< 50 %) in STORE
+    const autoFlaggedTopics = [];
+    if (STORE) {
+      Object.keys(topicPerformance).forEach((topicId) => {
+        const tp = topicPerformance[topicId];
+        if (tp.total > 0 && tp.correct / tp.total < 0.5) {
+          STORE.toggleTopicFlag(topicId, true);
+          autoFlaggedTopics.push(topicId);
+        }
+      });
+    }
+
+    const ratio = maxPoints > 0 ? totalPoints / maxPoints : 0;
+    const gradeInfo = QUIZZES.estimateGrade(ratio);
+
+    if (STORE) {
+      STORE.recordExamResult({
+        score: totalPoints,
+        maxScore: maxPoints,
+        ratio,
+        grade: gradeInfo.grade,
+        passed: gradeInfo.passed,
+        durationSec,
+        totalQuestions: exam.questions.length,
+        correctCount,
+        moduleBreakdown
+      });
+    }
+
+    exam.status = 'finished';
+    exam.confirmAction = null;
+    exam.summary = {
+      totalPoints,
+      maxPoints,
+      ratio,
+      percent: gradeInfo.percent,
+      gradeInfo,
+      durationSec,
+      correctCount,
+      totalQuestions: exam.questions.length,
+      moduleBreakdown,
+      autoFlaggedTopics,
+      evaluated
+    };
+
+    showToast(
+      'Auswertung fertig: ' + gradeInfo.percent + ' % (' + gradeInfo.label + ')',
+      gradeInfo.passed ? 'ok' : 'warn'
+    );
+    render();
+  }
+
+  /* =========================================================================
+   * Render Helpers
+   * ========================================================================= */
+
+  function renderQuestionCard(q, opts) {
+    const STORE = GGI1.STORE;
+    const storeState = STORE ? STORE.getState() : { topics: {} };
+    const topicState = q.topicId && storeState.topics ? storeState.topics[q.topicId] : null;
+    const isTopicFlagged = Boolean(topicState && topicState.flagged);
+
+    const checked = Boolean(opts.result);
+    const result = opts.result;
+
+    let answerHtml = '';
+    if (q.type === 'mc' && Array.isArray(q.options)) {
+      const expectedIdx =
+        typeof q.expectedIndex === 'number' ? q.expectedIndex : q.options.indexOf(String(q.expected));
+      answerHtml =
+        '<div class="mc-options" role="group" aria-label="Antwortmöglichkeiten">' +
+        q.options
+          .map((opt, idx) => {
+            const cls = ['mc-option'];
+            if (checked) {
+              if (idx === expectedIdx) cls.push('is-correct');
+              else if (idx === opts.selectedIdx && !result.correct) cls.push('is-wrong');
+            }
+            return (
+              '<button type="button" class="' +
+              cls.join(' ') +
+              '" data-action="' +
+              opts.mcAction +
+              '" data-idx="' +
+              idx +
+              '"' +
+              (checked ? ' disabled' : '') +
+              '>' +
+              '<span class="kbd">' +
+              (idx + 1) +
+              '</span>' +
+              '<span>' +
+              formatInlineCode(opt) +
+              '</span>' +
+              '</button>'
+            );
+          })
+          .join('') +
+        '</div>';
+    } else {
+      answerHtml =
+        '<form class="answer-row" data-action="' +
+        opts.submitAction +
+        '">' +
+        '<label class="sr-only" for="trainer-answer-input">Deine Antwort</label>' +
+        '<input id="trainer-answer-input" name="answer" type="text" class="text-input text-input--mono" value="' +
+        escHtml(opts.userAnswer || '') +
+        '" placeholder="' +
+        escHtml(q.placeholder || 'Antwort eingeben …') +
+        '" autocomplete="off" spellcheck="false"' +
+        (checked ? ' disabled' : '') +
+        '>' +
+        (!checked
+          ? '<button type="submit" class="btn btn--primary">Prüfen <span class="kbd" style="background:rgba(255,255,255,0.18);border-color:rgba(255,255,255,0.3);color:inherit;">Enter</span></button>'
+          : '') +
+        '</form>';
+    }
+
+    let feedbackHtml = '';
+    if (checked && result) {
+      const boxCls = result.correct ? 'feedback-box feedback-box--ok' : 'feedback-box feedback-box--danger';
+      feedbackHtml =
+        '<div class="' +
+        boxCls +
+        '" role="status">' +
+        '<div class="feedback-head">' +
+        '<span class="callout-trap-title">' +
+        svgIcon(result.correct ? 'check' : 'x', 'icon--sm') +
+        ' ' +
+        (result.correct
+          ? opts.okHeading || 'Korrekt gelöst!'
+          : opts.wrongHeading || 'Nicht korrekt – Musterlösung prüfen') +
+        '</span>' +
+        (q.scriptRef ? '<span class="badge badge--neutral">' + escHtml(q.scriptRef) + '</span>' : '') +
+        '</div>' +
+        (!result.correct
+          ? '<div class="metric-pair" style="justify-content:flex-start;gap:18px;flex-wrap:wrap;">' +
+            '<span>Deine Antwort: <code class="mono">' +
+            escHtml(result.normalizedUser || opts.userAnswer || '–') +
+            '</code></span>' +
+            '<span>Erwartet: <code class="mono"><strong>' +
+            escHtml(result.expectedDisplay) +
+            '</strong></code></span>' +
+            '</div>'
+          : '') +
+        '<div class="feedback-body">' +
+        formatMultiline(q.explanation) +
+        '</div>' +
+        '<div class="feedback-foot">' +
+        '<div class="action-bar">' +
+        (q.labPreset
+          ? '<button type="button" class="btn btn--secondary btn--sm" data-action="open-lab-current">' +
+            svgIcon('lab', 'icon--sm') +
+            ' Im Labor öffnen</button>'
+          : '') +
+        (opts.retryAction && !result.correct
+          ? '<button type="button" class="btn btn--secondary btn--sm" data-action="' +
+            opts.retryAction +
+            '">' +
+            svgIcon('reset', 'icon--sm') +
+            ' Nochmal versuchen</button>'
+          : '') +
+        '</div>' +
+        '<button type="button" class="btn btn--primary btn--sm" data-action="' +
+        opts.nextAction +
+        '">' +
+        escHtml(opts.nextLabel || 'Nächste Aufgabe') +
+        ' ' +
+        svgIcon('arrow-right', 'icon--sm') +
+        '</button>' +
+        '</div>' +
+        '</div>';
+    }
+
+    return (
+      '<div class="quiz-panel">' +
+      '<div class="quiz-header">' +
+      '<div>' +
+      '<h3>' +
+      formatInlineCode(q.title || 'Dynexite-Aufgabe') +
+      '</h3>' +
+      '<div class="quiz-meta" style="margin-top:6px;">' +
+      '<span class="badge badge--info">' +
+      escHtml(getCategoryLabel(q.categoryId)) +
+      '</span>' +
+      (q.moduleId ? '<span class="badge badge--neutral">' + escHtml(q.moduleId.toUpperCase()) + '</span>' : '') +
+      '<span class="badge badge--neutral">' +
+      (q.points || 3) +
+      ' P.</span>' +
+      (q.scriptRef ? '<span class="badge badge--neutral">' + escHtml(q.scriptRef) + '</span>' : '') +
+      '</div>' +
+      '</div>' +
+      '<div class="action-bar">' +
+      (q.topicId
+        ? '<button type="button" class="flag-btn' +
+          (isTopicFlagged ? ' is-flagged' : '') +
+          '" data-action="toggle-topic-flag" data-topic-id="' +
+          escHtml(q.topicId) +
+          '" aria-pressed="' +
+          (isTopicFlagged ? 'true' : 'false') +
+          '">' +
+          svgIcon('flag', 'icon--xs') +
+          ' ' +
+          (isTopicFlagged ? 'Thema markiert' : 'Thema markieren') +
+          ' <span class="kbd">F</span></button>'
+        : '') +
+      (!checked && opts.skipAction
+        ? '<button type="button" class="btn btn--ghost btn--sm" data-action="' +
+          opts.skipAction +
+          '">Überspringen</button>'
+        : '') +
+      '</div>' +
+      '</div>' +
+      '<p class="quiz-prompt">' +
+      formatMultiline(q.prompt) +
+      '</p>' +
+      (q.code ? '<pre class="quiz-code"><code>' + escHtml(q.code) + '</code></pre>' : '') +
+      answerHtml +
+      feedbackHtml +
+      '<div class="shortcut-strip">' +
+      (q.type === 'mc'
+        ? '<span class="shortcut-item"><span class="kbd">1</span>–<span class="kbd">4</span> Option wählen</span>'
+        : '<span class="shortcut-item"><span class="kbd">Enter</span> Prüfen / Weiter</span>') +
+      (q.type === 'mc'
+        ? '<span class="shortcut-item"><span class="kbd">Enter</span> Nächste Aufgabe</span>'
+        : '') +
+      (q.topicId
+        ? '<span class="shortcut-item"><span class="kbd">F</span> Thema im Lernplan markieren</span>'
+        : '') +
+      '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderDrillMode() {
+    const QUIZZES = GGI1.QUIZZES;
+    const STORE = GGI1.STORE;
+    const stats = STORE ? STORE.getState().drillStats || {} : {};
+    if (!state.drillQuestion) {
+      loadNextDrillQuestion();
+    }
+
+    let totalCorrect = 0;
+    let totalAnswered = 0;
+    Object.keys(stats).forEach((k) => {
+      totalCorrect += stats[k].correct || 0;
+      totalAnswered += stats[k].total || 0;
+    });
+    const overallPct = totalAnswered > 0 ? Math.round((totalCorrect / totalAnswered) * 100) + ' %' : '–';
+
+    const chipsHtml =
+      '<button type="button" class="chip' +
+      (state.drillCategory === 'all' ? ' is-active' : '') +
+      '" data-action="drill-cat" data-cat="all">' +
+      'Alle gemischt <span class="chip-meta">' +
+      overallPct +
+      '</span></button>' +
+      (QUIZZES.CATEGORIES || [])
+        .map((cat) => {
+          const st = stats[cat.id];
+          const pct = st && st.total > 0 ? Math.round((st.correct / st.total) * 100) + ' %' : '–';
+          return (
+            '<button type="button" class="chip' +
+            (state.drillCategory === cat.id ? ' is-active' : '') +
+            '" data-action="drill-cat" data-cat="' +
+            escHtml(cat.id) +
+            '" title="' +
+            escHtml(cat.label) +
+            '">' +
+            escHtml(cat.short) +
+            ' <span class="chip-meta">' +
+            pct +
+            '</span></button>'
+          );
+        })
+        .join('');
+
+    const sessionBadge =
+      state.drillSessionCount > 0
+        ? '<span class="badge badge--info">Sitzung: ' +
+          state.drillSessionCorrect +
+          ' / ' +
+          state.drillSessionCount +
+          ' richtig</span>'
+        : '';
+
+    return (
+      '<div class="sheet">' +
+      '<div class="sheet-header">' +
+      '<div>' +
+      '<h2>Fokus-Drill (Parametrisierte Dynexite-Aufgaben)</h2>' +
+      '<p class="sheet-subtitle">Jede Aufgabe wird frisch gegen die RWTH-Skript-Engine berechnet. Falsche Antworten wandern automatisch in deine Fehler-Queue.</p>' +
+      '</div>' +
+      '<div class="action-bar">' +
+      sessionBadge +
+      (QUIZZES.CUSTOM_SLOT
+        ? '<span class="badge badge--neutral">' + escHtml(QUIZZES.CUSTOM_SLOT.label) + '</span>'
+        : '') +
+      '</div>' +
+      '</div>' +
+      '<div class="filter-bar" role="group" aria-label="Drill-Kategorie wählen">' +
+      chipsHtml +
+      '</div>' +
+      '</div>' +
+      (state.drillQuestion
+        ? renderQuestionCard(state.drillQuestion, {
+            result: state.drillResult,
+            userAnswer: state.drillUserAnswer,
+            selectedIdx: state.drillSelectedIdx,
+            mcAction: 'drill-mc',
+            submitAction: 'drill-submit',
+            nextAction: 'drill-next',
+            skipAction: 'drill-next',
+            nextLabel: 'Nächste Aufgabe',
+            okHeading: 'Korrekt gelöst!',
+            wrongHeading: 'Nicht korrekt – in Fehler-Queue gespeichert'
+          })
+        : '')
+    );
+  }
+
+  function renderMistakesMode() {
+    const STORE = GGI1.STORE;
+    const mistakes = STORE ? STORE.getState().mistakes : [];
+    syncMistakeQuestion(true);
+
+    if (mistakes.length === 0 && !state.mistakeQuestion) {
+      return (
+        '<div class="sheet">' +
+        '<div class="empty-state">' +
+        svgIcon('check', 'icon') +
+        '<div class="empty-state-title">Fehler-Queue ist leer</div>' +
+        '<p class="empty-state-text">Falsch beantwortete Aufgaben aus dem Fokus-Drill oder der 90-Minuten-Simulation werden automatisch hier gesammelt. Sobald du sie hier richtig löst, verschwinden sie wieder.</p>' +
+        '<button type="button" class="btn btn--primary" data-action="trainer-mode" data-mode="drill">' +
+        svgIcon('target', 'icon--sm') +
+        ' Fokus-Drill starten</button>' +
+        '</div>' +
+        '</div>'
+      );
+    }
+
+    const q = state.mistakeQuestion;
+    const queueListHtml =
+      mistakes.length > 0
+        ? '<div class="sheet sheet--flush">' +
+          '<div class="sheet-header">' +
+          '<h3>Offene Aufgaben in der Queue (' +
+          mistakes.length +
+          ')</h3>' +
+          '<button type="button" class="btn btn--xs btn--danger" data-action="mistakes-ask-clear">' +
+          svgIcon('trash', 'icon--xs') +
+          ' Queue leeren</button>' +
+          '</div>' +
+          (state.confirmClearMistakes
+            ? '<div style="padding:12px 20px;">' +
+              '<div class="inline-confirm">' +
+              '<span>Wirklich alle ' +
+              mistakes.length +
+              ' Einträge aus der Fehler-Queue entfernen?</span>' +
+              '<div class="inline-confirm-actions">' +
+              '<button type="button" class="btn btn--xs btn--danger" data-action="mistakes-confirm-clear">Ja, leeren</button>' +
+              '<button type="button" class="btn btn--xs btn--secondary" data-action="mistakes-cancel-clear">Abbrechen</button>' +
+              '</div></div></div>'
+            : '') +
+          '<div class="exam-review-list">' +
+          mistakes
+            .map((m, idx) => {
+              const isCur = q && m.id === q.id && !state.mistakeResult;
+              return (
+                '<div class="exam-review-item"' +
+                (isCur ? ' style="background:var(--accent-soft);"' : '') +
+                '>' +
+                '<div class="topic-top">' +
+                '<div>' +
+                '<button type="button" class="triage-link" data-action="mistake-select" data-idx="' +
+                idx +
+                '">' +
+                formatInlineCode(m.title || 'Fehleraufgabe #' + (idx + 1)) +
+                '</button>' +
+                '<div class="topic-meta">' +
+                '<span class="badge badge--neutral">' +
+                escHtml(getCategoryLabel(m.categoryId)) +
+                '</span>' +
+                '<span>Fehlversuche: ' +
+                (m.attempts || 1) +
+                '</span>' +
+                '</div>' +
+                '</div>' +
+                '<button type="button" class="btn btn--xs btn--ghost" data-action="mistake-remove" data-id="' +
+                escHtml(m.id) +
+                '" aria-label="Eintrag entfernen">' +
+                svgIcon('x', 'icon--xs') +
+                '</button>' +
+                '</div>' +
+                '</div>'
+              );
+            })
+            .join('') +
+          '</div>' +
+          '</div>'
+        : '';
+
+    return (
+      '<div class="sheet">' +
+      '<div class="sheet-header">' +
+      '<div>' +
+      '<h2>Fehler-Queue (' +
+      mistakes.length +
+      ' offen)</h2>' +
+      '<p class="sheet-subtitle">Löse jede gespeicherte Schwachstelle gezielt erneut. Bei richtiger Antwort wird die Aufgabe automatisch entfernt.</p>' +
+      '</div>' +
+      '<div class="action-bar">' +
+      (mistakes.length > 1
+        ? '<button type="button" class="btn btn--sm btn--secondary" data-action="mistake-prev">' +
+          svgIcon('prev', 'icon--sm') +
+          ' Vorherige</button>' +
+          '<button type="button" class="btn btn--sm btn--secondary" data-action="mistake-next">Nächste ' +
+          svgIcon('next', 'icon--sm') +
+          '</button>'
+        : '') +
+      '</div>' +
+      '</div>' +
+      '</div>' +
+      (q
+        ? renderQuestionCard(q, {
+            result: state.mistakeResult,
+            userAnswer: state.mistakeUserAnswer,
+            selectedIdx: state.mistakeSelectedIdx,
+            mcAction: 'mistake-mc',
+            submitAction: 'mistake-submit',
+            nextAction: 'mistake-after-next',
+            retryAction: 'mistake-retry',
+            nextLabel: mistakes.length > 0 ? 'Nächste Fehleraufgabe' : 'Zur Übersicht',
+            okHeading: 'Gelöst – aus Fehler-Queue entfernt!',
+            wrongHeading: 'Weiterhin offen – Lösung und Skript-Referenz prüfen'
+          })
+        : '') +
+      queueListHtml
+    );
+  }
+
+  function renderExamMode() {
+    const STORE = GGI1.STORE;
+    const history = STORE ? STORE.getState().examHistory || [] : [];
+
+    // 1. Exam start screen
+    if (!state.exam) {
+      const historyHtml = history.length
+        ? '<div class="sheet sheet--flush">' +
+          '<div class="sheet-header"><h3>Bisherige Simulationen (' +
+          history.length +
+          ')</h3></div>' +
+          '<div class="table-wrap"><table class="data-table">' +
+          '<thead><tr><th>Datum</th><th class="num-col">Punkte</th><th class="num-col">Quote</th><th>Note</th><th class="num-col">Dauer</th></tr></thead>' +
+          '<tbody>' +
+          history
+            .slice(0, 10)
+            .map(
+              (h) =>
+                '<tr>' +
+                '<td>' +
+                escHtml(formatDateShort(h.date)) +
+                '</td>' +
+                '<td class="mono-cell num-col">' +
+                h.score +
+                ' / ' +
+                h.maxScore +
+                '</td>' +
+                '<td class="mono-cell num-col">' +
+                Math.round((h.ratio || 0) * 100) +
+                ' %</td>' +
+                '<td><span class="badge ' +
+                (h.passed ? 'badge--ok' : 'badge--danger') +
+                '">' +
+                escHtml(h.grade) +
+                '</span></td>' +
+                '<td class="mono-cell num-col">' +
+                formatClock(h.durationSec || 0) +
+                '</td>' +
+                '</tr>'
+            )
+            .join('') +
+          '</tbody></table></div></div>'
+        : '';
+
+      return (
+        '<div class="sheet">' +
+        '<div class="sheet-header">' +
+        '<div>' +
+        '<h2>90-Minuten Dynexite-Simulation</h2>' +
+        '<p class="sheet-subtitle">Prüfungsnahe Simulation mit 18 ausbalancierten Aufgaben aus allen 4 Modulen (M1: 4, M2: 4, M3: 5, M4: 5), echtem 90:00-Countdown, RWTH-Notenschätzung und automatischer Markierung schwacher Themen (&lt; 50 %).</p>' +
+        '</div>' +
+        '</div>' +
+        '<div class="exam-grade-box" style="margin-bottom:16px;">' +
+        '<div class="exam-stat-cell"><span class="exam-stat-label">Aufgaben</span><span class="exam-stat-value">18 Fragen</span></div>' +
+        '<div class="exam-stat-cell"><span class="exam-stat-label">Bearbeitungszeit</span><span class="exam-stat-value">90:00 Min.</span></div>' +
+        '<div class="exam-stat-cell"><span class="exam-stat-label">Bestehensgrenze</span><span class="exam-stat-value">50 % (4,0)</span></div>' +
+        '<div class="exam-stat-cell"><span class="exam-stat-label">Auswertung</span><span class="exam-stat-value">Sofort + Labor-Links</span></div>' +
+        '</div>' +
+        '<div class="action-bar">' +
+        '<button type="button" class="btn btn--primary" data-action="exam-start">' +
+        svgIcon('play', 'icon--sm') +
+        ' 90-Minuten-Simulation starten</button>' +
+        '</div>' +
+        '</div>' +
+        historyHtml
+      );
+    }
+
+    const exam = state.exam;
+
+    // 2. Running Exam
+    if (exam.status === 'running') {
+      const idx = exam.currentIndex;
+      const q = exam.questions[idx];
+      const total = exam.questions.length;
+      const curAnswer = exam.answers[idx];
+      const isFlagged = Boolean(exam.flagged[idx]);
+
+      let answeredCount = 0;
+      let flaggedCount = 0;
+      for (let i = 0; i < total; i++) {
+        const a = exam.answers[i];
+        if (a !== undefined && a !== null && String(a).trim() !== '') answeredCount++;
+        if (exam.flagged[i]) flaggedCount++;
+      }
+      const unansweredCount = total - answeredCount;
+
+      let confirmBarHtml = '';
+      if (exam.confirmAction === 'submit') {
+        confirmBarHtml =
+          '<div class="inline-confirm" role="alert">' +
+          '<span>Klausur jetzt abgeben? ' +
+          (unansweredCount > 0
+            ? 'Es sind noch ' + unansweredCount + ' von ' + total + ' Aufgaben unbeantwortet.'
+            : 'Alle ' + total + ' Aufgaben sind beantwortet.') +
+          '</span>' +
+          '<div class="inline-confirm-actions">' +
+          '<button type="button" class="btn btn--sm btn--primary" data-action="exam-confirm-submit">Jetzt auswerten</button>' +
+          '<button type="button" class="btn btn--sm btn--secondary" data-action="exam-cancel-confirm">Weiterarbeiten</button>' +
+          '</div>' +
+          '</div>';
+      } else if (exam.confirmAction === 'abort') {
+        confirmBarHtml =
+          '<div class="inline-confirm" role="alert">' +
+          '<span>Laufende Simulation abbrechen? Nicht abgegebene Antworten gehen verloren.</span>' +
+          '<div class="inline-confirm-actions">' +
+          '<button type="button" class="btn btn--sm btn--danger" data-action="exam-confirm-abort">Ja, abbrechen</button>' +
+          '<button type="button" class="btn btn--sm btn--secondary" data-action="exam-cancel-confirm">Weiterarbeiten</button>' +
+          '</div>' +
+          '</div>';
+      }
+
+      let inputHtml = '';
+      if (q.type === 'mc' && Array.isArray(q.options)) {
+        inputHtml =
+          '<div class="mc-options" role="group" aria-label="Antwortmöglichkeiten">' +
+          q.options
+            .map((opt, optIdx) => {
+              const selected = curAnswer === optIdx;
+              return (
+                '<button type="button" class="mc-option' +
+                (selected ? ' is-selected' : '') +
+                '" data-action="exam-mc" data-idx="' +
+                optIdx +
+                '" aria-pressed="' +
+                (selected ? 'true' : 'false') +
+                '">' +
+                '<span class="kbd">' +
+                (optIdx + 1) +
+                '</span>' +
+                '<span>' +
+                formatInlineCode(opt) +
+                '</span>' +
+                '</button>'
+              );
+            })
+            .join('') +
+          '</div>';
+      } else {
+        inputHtml =
+          '<div class="answer-row">' +
+          '<label class="sr-only" for="exam-answer-input">Antwort auf Aufgabe ' +
+          (idx + 1) +
+          '</label>' +
+          '<input id="exam-answer-input" type="text" class="text-input text-input--mono" data-action="exam-text-input" value="' +
+          escHtml(curAnswer || '') +
+          '" placeholder="' +
+          escHtml(q.placeholder || 'Antwort eingeben …') +
+          '" autocomplete="off" spellcheck="false">' +
+          '</div>';
+      }
+
+      const navBtnsHtml = exam.questions
+        .map((_item, qIdx) => {
+          const a = exam.answers[qIdx];
+          const hasA = a !== undefined && a !== null && String(a).trim() !== '';
+          const cls = ['exam-nav-btn'];
+          if (qIdx === idx) cls.push('is-current');
+          else if (hasA) cls.push('is-answered');
+          if (exam.flagged[qIdx]) cls.push('is-flagged');
+          return (
+            '<button type="button" class="' +
+            cls.join(' ') +
+            '" data-action="exam-goto" data-idx="' +
+            qIdx +
+            '" aria-label="Aufgabe ' +
+            (qIdx + 1) +
+            (hasA ? ', beantwortet' : ', offen') +
+            (exam.flagged[qIdx] ? ', markiert' : '') +
+            '">' +
+            (qIdx + 1) +
+            '</button>'
+          );
+        })
+        .join('');
+
+      return (
+        '<div class="exam-timer-bar">' +
+        '<div class="action-bar">' +
+        svgIcon('clock', 'icon--sm') +
+        '<span class="exam-clock' +
+        (exam.remainingSec <= 600 ? ' is-low' : '') +
+        '" id="exam-clock-display">' +
+        formatClock(exam.remainingSec) +
+        '</span>' +
+        '<span class="badge badge--info">Beantwortet: ' +
+        answeredCount +
+        ' / ' +
+        total +
+        '</span>' +
+        (flaggedCount > 0 ? '<span class="badge badge--warn">Markiert: ' + flaggedCount + '</span>' : '') +
+        '</div>' +
+        '<div class="action-bar">' +
+        '<button type="button" class="btn btn--ghost btn--sm" data-action="exam-ask-abort">Abbrechen</button>' +
+        '<button type="button" class="btn btn--primary btn--sm" data-action="exam-ask-submit">' +
+        svgIcon('check', 'icon--sm') +
+        ' Klausur abgeben</button>' +
+        '</div>' +
+        '</div>' +
+        confirmBarHtml +
+        '<div class="exam-layout">' +
+        '<div class="quiz-panel">' +
+        '<div class="quiz-header">' +
+        '<div>' +
+        '<h3>Aufgabe ' +
+        (idx + 1) +
+        ' / ' +
+        total +
+        ' · ' +
+        formatInlineCode(q.title) +
+        '</h3>' +
+        '<div class="quiz-meta" style="margin-top:6px;">' +
+        '<span class="badge badge--info">' +
+        escHtml(getCategoryLabel(q.categoryId)) +
+        '</span>' +
+        '<span class="badge badge--neutral">' +
+        escHtml((q.moduleId || '').toUpperCase()) +
+        '</span>' +
+        '<span class="badge badge--neutral">' +
+        (q.points || 3) +
+        ' P.</span>' +
+        '</div>' +
+        '</div>' +
+        '<button type="button" class="flag-btn' +
+        (isFlagged ? ' is-flagged' : '') +
+        '" data-action="exam-flag" aria-pressed="' +
+        (isFlagged ? 'true' : 'false') +
+        '">' +
+        svgIcon('flag', 'icon--xs') +
+        ' ' +
+        (isFlagged ? 'Markiert' : 'Markieren') +
+        ' <span class="kbd">F</span></button>' +
+        '</div>' +
+        '<p class="quiz-prompt">' +
+        formatMultiline(q.prompt) +
+        '</p>' +
+        (q.code ? '<pre class="quiz-code"><code>' + escHtml(q.code) + '</code></pre>' : '') +
+        inputHtml +
+        '<div class="stepper-bar">' +
+        '<button type="button" class="btn btn--sm btn--secondary" data-action="exam-prev"' +
+        (idx <= 0 ? ' disabled' : '') +
+        '>' +
+        svgIcon('prev', 'icon--sm') +
+        ' Vorherige</button>' +
+        (idx < total - 1
+          ? '<button type="button" class="btn btn--sm btn--primary" data-action="exam-next">Nächste ' +
+            svgIcon('next', 'icon--sm') +
+            '</button>'
+          : '<button type="button" class="btn btn--sm btn--primary" data-action="exam-ask-submit">' +
+            svgIcon('check', 'icon--sm') +
+            ' Klausur abgeben</button>') +
+        '</div>' +
+        '</div>' +
+        '<aside class="exam-sidebar" aria-label="Aufgaben-Navigator">' +
+        '<h3>Aufgaben (1–' +
+        total +
+        ')</h3>' +
+        '<div class="exam-nav-grid">' +
+        navBtnsHtml +
+        '</div>' +
+        '<div class="svg-legend" style="margin-top:4px;">' +
+        '<span class="svg-legend-item"><span class="spectrum-swatch spectrum-swatch--s1"></span> Beantwortet</span>' +
+        '<span class="svg-legend-item"><span class="spectrum-swatch spectrum-swatch--flagged"></span> Markiert</span>' +
+        '<span class="svg-legend-item"><span class="spectrum-swatch spectrum-swatch--s0"></span> Offen</span>' +
+        '</div>' +
+        '</aside>' +
+        '</div>'
+      );
+    }
+
+    // 3. Exam Summary & Review
+    const sum = exam.summary;
+    const modRowsHtml = ['m1', 'm2', 'm3', 'm4']
+      .map((mId) => {
+        const mb = sum.moduleBreakdown[mId] || { score: 0, maxScore: 0, correct: 0, total: 0 };
+        const pct = mb.maxScore > 0 ? Math.round((mb.score / mb.maxScore) * 100) : 0;
+        return (
+          '<tr>' +
+          '<td><strong>' +
+          escHtml(getModuleLabel(mId)) +
+          '</strong></td>' +
+          '<td class="mono-cell num-col">' +
+          mb.correct +
+          ' / ' +
+          mb.total +
+          '</td>' +
+          '<td class="mono-cell num-col">' +
+          mb.score +
+          ' / ' +
+          mb.maxScore +
+          ' P.</td>' +
+          '<td style="min-width:140px;">' +
+          '<div class="progress-bar"><div class="progress-fill' +
+          (pct < 50 ? ' progress-fill--info' : '') +
+          '" style="width:' +
+          pct +
+          '%;' +
+          (pct < 50 ? 'background:var(--danger);' : '') +
+          '"></div></div>' +
+          '</td>' +
+          '<td class="mono-cell num-col">' +
+          pct +
+          ' %</td>' +
+          '</tr>'
+        );
+      })
+      .join('');
+
+    const filteredItems =
+      exam.reviewFilter === 'wrong' ? sum.evaluated.filter((e) => !e.check.correct) : sum.evaluated;
+
+    const reviewHtml = filteredItems.length
+      ? filteredItems
+          .map((item) => {
+            const q = item.question;
+            const userDisp = item.hasAnswer
+              ? q.type === 'mc' && typeof item.rawAnswer === 'number' && q.options
+                ? q.options[item.rawAnswer]
+                : item.check.normalizedUser || String(item.rawAnswer)
+              : 'Keine Antwort';
+            return (
+              '<div class="exam-review-item">' +
+              '<div class="topic-top">' +
+              '<div>' +
+              '<strong>Aufgabe ' +
+              (item.index + 1) +
+              ': ' +
+              formatInlineCode(q.title) +
+              '</strong>' +
+              '<div class="topic-meta">' +
+              '<span class="badge ' +
+              (item.check.correct ? 'badge--ok' : 'badge--danger') +
+              '">' +
+              (item.check.correct ? 'Richtig (+' + item.pointsEarned + ' P.)' : 'Falsch (0 / ' + item.pointsMax + ' P.)') +
+              '</span>' +
+              '<span class="badge badge--neutral">' +
+              escHtml(getCategoryLabel(q.categoryId)) +
+              '</span>' +
+              (q.scriptRef ? '<span class="badge badge--neutral">' + escHtml(q.scriptRef) + '</span>' : '') +
+              '</div>' +
+              '</div>' +
+              (q.labPreset
+                ? '<button type="button" class="btn btn--xs btn--secondary" data-action="exam-open-lab" data-idx="' +
+                  item.index +
+                  '">' +
+                  svgIcon('lab', 'icon--xs') +
+                  ' Im Labor öffnen</button>'
+                : '') +
+              '</div>' +
+              '<p class="quiz-prompt">' +
+              formatMultiline(q.prompt) +
+              '</p>' +
+              (q.code ? '<pre class="quiz-code"><code>' + escHtml(q.code) + '</code></pre>' : '') +
+              '<div class="well">' +
+              '<div class="metric-pair" style="justify-content:flex-start;gap:18px;flex-wrap:wrap;margin-bottom:6px;">' +
+              '<span>Deine Antwort: <code class="mono">' +
+              escHtml(userDisp) +
+              '</code></span>' +
+              '<span>Musterlösung: <code class="mono"><strong>' +
+              escHtml(item.check.expectedDisplay) +
+              '</strong></code></span>' +
+              '</div>' +
+              '<div class="feedback-body">' +
+              formatMultiline(q.explanation) +
+              '</div>' +
+              '</div>' +
+              '</div>'
+            );
+          })
+          .join('')
+      : '<div class="empty-state"><div class="empty-state-title">Keine Fehler – 100 % korrekt gelöst!</div></div>';
+
+    return (
+      '<div class="sheet">' +
+      '<div class="sheet-header">' +
+      '<div>' +
+      '<h2>Auswertung · 90-Minuten Dynexite-Simulation</h2>' +
+      '<p class="sheet-subtitle">' +
+      (sum.autoFlaggedTopics.length > 0
+        ? sum.autoFlaggedTopics.length +
+          ' schwache Themen (&lt; 50 %) wurden automatisch im Lernplan markiert und alle Fehler in die Fehler-Queue übernommen.'
+        : 'Alle geprüften Themenbereiche liegen bei mindestens 50 %.') +
+      '</p>' +
+      '</div>' +
+      '<div class="action-bar">' +
+      '<button type="button" class="btn btn--primary btn--sm" data-action="exam-start">' +
+      svgIcon('reset', 'icon--sm') +
+      ' Neue Simulation</button>' +
+      '<button type="button" class="btn btn--secondary btn--sm" data-action="trainer-mode" data-mode="mistakes">Zur Fehler-Queue</button>' +
+      '</div>' +
+      '</div>' +
+      '<div class="exam-grade-box" style="margin-bottom:16px;">' +
+      '<div class="exam-stat-cell"><span class="exam-stat-label">Erreichte Punkte</span><span class="exam-stat-value">' +
+      sum.totalPoints +
+      ' / ' +
+      sum.maxPoints +
+      ' P.</span></div>' +
+      '<div class="exam-stat-cell"><span class="exam-stat-label">Quote</span><span class="exam-stat-value">' +
+      sum.percent +
+      ' % (' +
+      sum.correctCount +
+      '/' +
+      sum.totalQuestions +
+      ')</span></div>' +
+      '<div class="exam-stat-cell"><span class="exam-stat-label">RWTH-Notenschätzung</span><span class="exam-stat-value" style="color:' +
+      (sum.gradeInfo.passed ? 'var(--ok-text)' : 'var(--danger-text)') +
+      ';">' +
+      escHtml(sum.gradeInfo.label) +
+      '</span></div>' +
+      '<div class="exam-stat-cell"><span class="exam-stat-label">Benötigte Zeit</span><span class="exam-stat-value">' +
+      formatClock(sum.durationSec) +
+      '</span></div>' +
+      '</div>' +
+      '<div class="table-wrap"><table class="data-table">' +
+      '<thead><tr><th>Modul</th><th class="num-col">Richtig</th><th class="num-col">Punkte</th><th>Fortschritt</th><th class="num-col">Quote</th></tr></thead>' +
+      '<tbody>' +
+      modRowsHtml +
+      '</tbody></table></div>' +
+      '</div>' +
+      '<div class="sheet sheet--flush">' +
+      '<div class="sheet-header">' +
+      '<h3>Aufgaben-Review (' +
+      filteredItems.length +
+      ' von ' +
+      sum.totalQuestions +
+      ')</h3>' +
+      '<div class="segmented" role="group" aria-label="Review filtern">' +
+      '<button type="button" class="segmented-btn' +
+      (exam.reviewFilter === 'all' ? ' is-active' : '') +
+      '" data-action="exam-review-filter" data-filter="all">Alle (' +
+      sum.totalQuestions +
+      ')</button>' +
+      '<button type="button" class="segmented-btn' +
+      (exam.reviewFilter === 'wrong' ? ' is-active' : '') +
+      '" data-action="exam-review-filter" data-filter="wrong">Nur Fehler (' +
+      (sum.totalQuestions - sum.correctCount) +
+      ')</button>' +
+      '</div>' +
+      '</div>' +
+      '<div class="exam-review-list">' +
+      reviewHtml +
+      '</div>' +
+      '</div>'
+    );
+  }
+
+  /* =========================================================================
+   * Main Render, Events & Keyboard Shortcuts
+   * ========================================================================= */
+
+  function render() {
+    if (!containerEl) return;
+    const STORE = GGI1.STORE;
+    const mistakeCount = STORE ? STORE.getState().mistakes.length : 0;
+
+    const modeTabsHtml =
+      '<div class="lab-toolbar">' +
+      '<div class="segmented" role="tablist" aria-label="Trainer-Modus">' +
+      '<button type="button" role="tab" class="segmented-btn' +
+      (state.mode === 'drill' ? ' is-active' : '') +
+      '" aria-selected="' +
+      (state.mode === 'drill' ? 'true' : 'false') +
+      '" data-action="trainer-mode" data-mode="drill">' +
+      svgIcon('target', 'icon--sm') +
+      ' Fokus-Drill</button>' +
+      '<button type="button" role="tab" class="segmented-btn' +
+      (state.mode === 'mistakes' ? ' is-active' : '') +
+      '" aria-selected="' +
+      (state.mode === 'mistakes' ? 'true' : 'false') +
+      '" data-action="trainer-mode" data-mode="mistakes">' +
+      svgIcon('alert', 'icon--sm') +
+      ' Fehler-Queue <span class="badge ' +
+      (mistakeCount > 0 ? 'badge--danger' : 'badge--neutral') +
+      '">' +
+      mistakeCount +
+      '</span></button>' +
+      '<button type="button" role="tab" class="segmented-btn' +
+      (state.mode === 'exam' ? ' is-active' : '') +
+      '" aria-selected="' +
+      (state.mode === 'exam' ? 'true' : 'false') +
+      '" data-action="trainer-mode" data-mode="exam">' +
+      svgIcon('clock', 'icon--sm') +
+      ' 90-Min-Simulation</button>' +
+      '</div>' +
+      '</div>';
+
+    let bodyHtml = '';
+    if (state.mode === 'drill') bodyHtml = renderDrillMode();
+    else if (state.mode === 'mistakes') bodyHtml = renderMistakesMode();
+    else bodyHtml = renderExamMode();
+
+    containerEl.innerHTML = '<div class="trainer-shell">' + modeTabsHtml + bodyHtml + '</div>';
+
+    if (state.shouldFocusInput) {
+      state.shouldFocusInput = false;
+      const inp = containerEl.querySelector('#trainer-answer-input, #exam-answer-input');
+      if (inp && !inp.disabled) {
+        inp.focus();
+      }
+    }
+  }
+
+  function bindEvents() {
+    if (!containerEl) return;
+
+    containerEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-action]');
+      if (!btn) return;
+      const action = btn.getAttribute('data-action');
+      const STORE = GGI1.STORE;
+
+      if (action === 'trainer-mode') {
+        const nextMode = btn.getAttribute('data-mode');
+        if (nextMode && nextMode !== state.mode) {
+          state.mode = nextMode;
+          state.confirmClearMistakes = false;
+          if (nextMode === 'mistakes') {
+            state.mistakeResult = null;
+            syncMistakeQuestion(false);
+          }
+          render();
+        }
+        return;
+      }
+
+      if (action === 'drill-cat') {
+        const cat = btn.getAttribute('data-cat') || 'all';
+        state.drillCategory = cat;
+        loadNextDrillQuestion();
+        render();
+        return;
+      }
+
+      if (action === 'drill-mc') {
+        const idx = Number(btn.getAttribute('data-idx'));
+        if (!Number.isNaN(idx)) {
+          evaluateActiveQuestion(idx, idx);
+        }
+        return;
+      }
+
+      if (action === 'drill-next') {
+        loadNextDrillQuestion();
+        render();
+        return;
+      }
+
+      if (action === 'mistake-mc') {
+        const idx = Number(btn.getAttribute('data-idx'));
+        if (!Number.isNaN(idx)) {
+          evaluateActiveQuestion(idx, idx);
+        }
+        return;
+      }
+
+      if (action === 'mistake-after-next') {
+        state.mistakeResult = null;
+        state.mistakeQuestion = null;
+        syncMistakeQuestion(false);
+        render();
+        return;
+      }
+
+      if (action === 'mistake-retry') {
+        state.mistakeResult = null;
+        state.mistakeUserAnswer = '';
+        state.mistakeSelectedIdx = null;
+        state.shouldFocusInput = state.mistakeQuestion && state.mistakeQuestion.type !== 'mc';
+        render();
+        return;
+      }
+
+      if (action === 'mistake-prev' || action === 'mistake-next') {
+        const mistakes = STORE ? STORE.getState().mistakes : [];
+        if (mistakes.length === 0) return;
+        const delta = action === 'mistake-prev' ? -1 : 1;
+        state.mistakeIndex = (state.mistakeIndex + delta + mistakes.length) % mistakes.length;
+        state.mistakeResult = null;
+        syncMistakeQuestion(false);
+        render();
+        return;
+      }
+
+      if (action === 'mistake-select') {
+        const idx = Number(btn.getAttribute('data-idx'));
+        if (!Number.isNaN(idx)) {
+          state.mistakeIndex = idx;
+          state.mistakeResult = null;
+          syncMistakeQuestion(false);
+          render();
+        }
+        return;
+      }
+
+      if (action === 'mistake-remove') {
+        const id = btn.getAttribute('data-id');
+        if (STORE && id) {
+          STORE.removeMistake(id);
+          if (state.mistakeQuestion && state.mistakeQuestion.id === id) {
+            state.mistakeQuestion = null;
+            state.mistakeResult = null;
+          }
+          syncMistakeQuestion(false);
+          render();
+        }
+        return;
+      }
+
+      if (action === 'mistakes-ask-clear') {
+        state.confirmClearMistakes = true;
+        render();
+        return;
+      }
+
+      if (action === 'mistakes-cancel-clear') {
+        state.confirmClearMistakes = false;
+        render();
+        return;
+      }
+
+      if (action === 'mistakes-confirm-clear') {
+        if (STORE) STORE.clearMistakes();
+        state.confirmClearMistakes = false;
+        state.mistakeQuestion = null;
+        state.mistakeResult = null;
+        showToast('Fehler-Queue geleert.', 'info');
+        render();
+        return;
+      }
+
+      if (action === 'toggle-topic-flag') {
+        const topicId = btn.getAttribute('data-topic-id');
+        if (STORE && topicId) {
+          const nowFlagged = STORE.toggleTopicFlag(topicId);
+          showToast(
+            nowFlagged ? 'Thema im Lernplan markiert.' : 'Markierung im Lernplan entfernt.',
+            'info'
+          );
+          render();
+        }
+        return;
+      }
+
+      if (action === 'open-lab-current') {
+        const q = state.mode === 'mistakes' ? state.mistakeQuestion : state.drillQuestion;
+        if (q && q.labPreset && GGI1.LAB && typeof GGI1.LAB.openPreset === 'function') {
+          GGI1.LAB.openPreset(q.labPreset);
+        }
+        return;
+      }
+
+      // Exam controls
+      if (action === 'exam-start') {
+        startNewExam();
+        return;
+      }
+
+      if (action === 'exam-mc' && state.exam && state.exam.status === 'running') {
+        const optIdx = Number(btn.getAttribute('data-idx'));
+        if (!Number.isNaN(optIdx)) {
+          state.exam.answers[state.exam.currentIndex] = optIdx;
+          render();
+        }
+        return;
+      }
+
+      if (action === 'exam-goto' && state.exam && state.exam.status === 'running') {
+        const idx = Number(btn.getAttribute('data-idx'));
+        if (!Number.isNaN(idx) && idx >= 0 && idx < state.exam.questions.length) {
+          state.exam.currentIndex = idx;
+          state.shouldFocusInput = state.exam.questions[idx].type !== 'mc';
+          render();
+        }
+        return;
+      }
+
+      if ((action === 'exam-prev' || action === 'exam-next') && state.exam && state.exam.status === 'running') {
+        const delta = action === 'exam-prev' ? -1 : 1;
+        const nextIdx = Math.max(0, Math.min(state.exam.questions.length - 1, state.exam.currentIndex + delta));
+        state.exam.currentIndex = nextIdx;
+        state.shouldFocusInput = state.exam.questions[nextIdx].type !== 'mc';
+        render();
+        return;
+      }
+
+      if (action === 'exam-flag' && state.exam && state.exam.status === 'running') {
+        const i = state.exam.currentIndex;
+        state.exam.flagged[i] = !state.exam.flagged[i];
+        render();
+        return;
+      }
+
+      if (action === 'exam-ask-submit' && state.exam && state.exam.status === 'running') {
+        state.exam.confirmAction = 'submit';
+        render();
+        return;
+      }
+
+      if (action === 'exam-ask-abort' && state.exam && state.exam.status === 'running') {
+        state.exam.confirmAction = 'abort';
+        render();
+        return;
+      }
+
+      if (action === 'exam-cancel-confirm' && state.exam) {
+        state.exam.confirmAction = null;
+        render();
+        return;
+      }
+
+      if (action === 'exam-confirm-submit' && state.exam && state.exam.status === 'running') {
+        finishExam();
+        return;
+      }
+
+      if (action === 'exam-confirm-abort') {
+        clearExamInterval();
+        state.exam = null;
+        showToast('Simulation abgebrochen.', 'info');
+        render();
+        return;
+      }
+
+      if (action === 'exam-review-filter' && state.exam && state.exam.status === 'finished') {
+        state.exam.reviewFilter = btn.getAttribute('data-filter') === 'wrong' ? 'wrong' : 'all';
+        render();
+        return;
+      }
+
+      if (action === 'exam-open-lab' && state.exam && state.exam.status === 'finished') {
+        const idx = Number(btn.getAttribute('data-idx'));
+        const q = state.exam.questions[idx];
+        if (q && q.labPreset && GGI1.LAB && typeof GGI1.LAB.openPreset === 'function') {
+          GGI1.LAB.openPreset(q.labPreset);
+        }
+      }
+    });
+
+    containerEl.addEventListener('submit', (e) => {
+      const form = e.target.closest('form[data-action]');
+      if (!form) return;
+      e.preventDefault();
+      const action = form.getAttribute('data-action');
+      if (action === 'drill-submit' || action === 'mistake-submit') {
+        const val = form.elements.answer ? form.elements.answer.value : '';
+        if (!String(val).trim()) {
+          showToast('Bitte gib zuerst eine Antwort ein.', 'warn');
+          return;
+        }
+        evaluateActiveQuestion(val, null);
+      }
+    });
+
+    containerEl.addEventListener('input', (e) => {
+      const inp = e.target.closest('[data-action="exam-text-input"]');
+      if (!inp || !state.exam || state.exam.status !== 'running') return;
+      state.exam.answers[state.exam.currentIndex] = inp.value;
+    });
+  }
+
+  function handleKeydown(e) {
+    if (!containerEl || containerEl.hidden) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+    const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
+    const inEditable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+    if (state.mode === 'drill' || state.mode === 'mistakes') {
+      const isMistake = state.mode === 'mistakes';
+      const q = isMistake ? state.mistakeQuestion : state.drillQuestion;
+      const res = isMistake ? state.mistakeResult : state.drillResult;
+      if (!q) return;
+
+      if (e.key === 'Enter' && res) {
+        if (tag === 'BUTTON' || tag === 'A') return;
+        e.preventDefault();
+        if (isMistake) {
+          state.mistakeResult = null;
+          state.mistakeQuestion = null;
+          syncMistakeQuestion(false);
+        } else {
+          loadNextDrillQuestion();
+        }
+        render();
+        return;
+      }
+
+      if (inEditable) return;
+
+      if (!res && q.type === 'mc' && /^[1-4]$/.test(e.key)) {
+        const idx = Number(e.key) - 1;
+        if (Array.isArray(q.options) && idx < q.options.length) {
+          e.preventDefault();
+          evaluateActiveQuestion(idx, idx);
+        }
+        return;
+      }
+
+      if ((e.key === 'f' || e.key === 'F') && q.topicId && GGI1.STORE) {
+        e.preventDefault();
+        const nowFlagged = GGI1.STORE.toggleTopicFlag(q.topicId);
+        showToast(
+          nowFlagged ? 'Thema im Lernplan markiert.' : 'Markierung im Lernplan entfernt.',
+          'info'
+        );
+        render();
+      }
+      return;
+    }
+
+    if (state.mode === 'exam' && state.exam && state.exam.status === 'running') {
+      if (inEditable) return;
+      const q = state.exam.questions[state.exam.currentIndex];
+      if (q && q.type === 'mc' && /^[1-4]$/.test(e.key)) {
+        const idx = Number(e.key) - 1;
+        if (Array.isArray(q.options) && idx < q.options.length) {
+          e.preventDefault();
+          state.exam.answers[state.exam.currentIndex] = idx;
+          render();
+        }
+        return;
+      }
+      if (e.key === 'ArrowLeft' && state.exam.currentIndex > 0) {
+        e.preventDefault();
+        state.exam.currentIndex -= 1;
+        render();
+        return;
+      }
+      if (e.key === 'ArrowRight' && state.exam.currentIndex < state.exam.questions.length - 1) {
+        e.preventDefault();
+        state.exam.currentIndex += 1;
+        render();
+        return;
+      }
+      if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        const i = state.exam.currentIndex;
+        state.exam.flagged[i] = !state.exam.flagged[i];
+        render();
+      }
+    }
+  }
+
+  /* =========================================================================
+   * Public API
+   * ========================================================================= */
+
+  function init(container) {
+    containerEl = container;
+    loadNextDrillQuestion();
+    bindEvents();
+    render();
+  }
+
+  function startDrill(categoryId) {
+    state.mode = 'drill';
+    state.drillCategory = categoryId || 'all';
+    loadNextDrillQuestion();
+    if (GGI1.APP && typeof GGI1.APP.navigate === 'function') {
+      GGI1.APP.navigate('trainer');
+    }
+    render();
+  }
+
+  function startMistakeQueue() {
+    state.mode = 'mistakes';
+    state.mistakeResult = null;
+    state.mistakeQuestion = null;
+    state.mistakeIndex = 0;
+    syncMistakeQuestion(false);
+    if (GGI1.APP && typeof GGI1.APP.navigate === 'function') {
+      GGI1.APP.navigate('trainer');
+    }
+    render();
+  }
+
+  function startExamSimulation() {
+    if (GGI1.APP && typeof GGI1.APP.navigate === 'function') {
+      GGI1.APP.navigate('trainer');
+    }
+    startNewExam();
+  }
+
+  GGI1.TRAINER = {
+    init,
+    render,
+    startDrill,
+    startMistakeQueue,
+    startExamSimulation,
+    handleKeydown
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
