@@ -3,16 +3,6 @@
 (function (root) {
   root.GGI1 = root.GGI1 || {};
 
-  const EXAM_DATES = {
-    pt1: '',
-    pt1Time: '',
-    pt1Room: 'Dynexite (90 Min.)',
-    pt2: '',
-    pt2Time: '',
-    pt2Room: '',
-    cpWeight: 'Klausurdauer: 90 Min.'
-  };
-
   const MOODLE = {
     voCourse: 'https://moodle.rwth-aachen.de/course/view.php?id=61231',
     tuCourse: 'https://moodle.rwth-aachen.de/course/view.php?id=61111',
@@ -1124,10 +1114,9 @@
     ]
   };
 
-  root.GGI1.EXAM_DATES = EXAM_DATES;
   root.GGI1.SYLLABUS = SYLLABUS;
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { EXAM_DATES, SYLLABUS };
+    module.exports = { SYLLABUS };
   }
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -5,14 +5,63 @@ const assert = require('node:assert/strict');
 
 const QUIZZES = require('../data/quizzes.js');
 const ALGOS = require('../js/algos.js');
-const { SYLLABUS } = require('../data/syllabus.js');
+const PLAYLIST = require('../data/playlist.js');
+const SYLLABUS_MOD = require('../data/syllabus.js');
+const { SYLLABUS } = SYLLABUS_MOD;
 
 const VALID_TOPIC_IDS = new Set();
 SYLLABUS.modules.forEach((mod) => {
   mod.topics.forEach((t) => VALID_TOPIC_IDS.add(t.id));
 });
 
+const VALID_CATEGORY_IDS = new Set(QUIZZES.CATEGORIES.map((c) => c.id));
 const VALID_LABS = new Set(['quicksort', 'heapsort', 'avl', 'graph', 'bits', 'ringbuffer']);
+
+function assertNoSpoilerPlaceholder(q, label) {
+  assert.equal(typeof q.placeholder, 'string', `${label}: placeholder must be string`);
+  assert.ok(q.placeholder.trim().length > 0, `${label}: placeholder must be non-empty`);
+  assert.ok(!q.placeholder.includes('${'), `${label}: placeholder contains raw interpolation`);
+
+  if (q.type === 'mc') {
+    assert.equal(q.placeholder, 'Option wählen', `${label}: MC placeholder must be neutral`);
+    return;
+  }
+
+  const ph = q.placeholder.trim();
+  const phLower = ph.toLowerCase();
+  const exp = String(q.expected || '').trim();
+  const expLower = exp.toLowerCase();
+
+  // Never start with "z. B. ..." concrete example answers
+  assert.ok(
+    !/^z\.\s*b\./i.test(ph),
+    `${label}: placeholder must not start with "z. B." concrete example (got "${ph}")`
+  );
+
+  // Never contain the full expected answer
+  assert.ok(
+    !phLower.includes(expLower),
+    `${label}: placeholder "${ph}" leaks expected answer "${exp}"`
+  );
+
+  // Never contain any numeric token from expected (decimal numbers or hex payload)
+  if (/^0x[0-9a-f]+$/i.test(exp)) {
+    const hexBody = exp.slice(2).toLowerCase();
+    assert.ok(
+      !phLower.includes(hexBody),
+      `${label}: placeholder "${ph}" leaks hex payload "${hexBody}" from "${exp}"`
+    );
+  } else {
+    const numTokens = exp.match(/\b\d+(?:\.\d+)?\b/g) || [];
+    numTokens.forEach((tok) => {
+      const re = new RegExp(`(?<![0-9a-zA-Z])${tok.replace('.', '\\.')}(?![0-9a-zA-Z])`);
+      assert.ok(
+        !re.test(ph),
+        `${label}: placeholder "${ph}" leaks numeric token "${tok}" from expected "${exp}"`
+      );
+    });
+  }
+}
 
 function assertValidQuestionShape(q, expectedCategoryId) {
   assert.equal(typeof q, 'object');
@@ -27,7 +76,7 @@ function assertValidQuestionShape(q, expectedCategoryId) {
   assert.ok(VALID_TOPIC_IDS.has(q.topicId), `topicId "${q.topicId}" must exist in syllabus.js`);
   assert.equal(typeof q.title, 'string');
   assert.ok(q.title.trim().length > 0, 'title must be non-empty');
-  assert.ok(['number', 'text', 'mc'].includes(q.type), `invalid type: ${q.type}`);
+  assert.ok(['number', 'text', 'mc', 'code'].includes(q.type), `invalid type: ${q.type}`);
   assert.equal(typeof q.prompt, 'string');
   assert.ok(q.prompt.trim().length > 0, 'prompt must be non-empty');
   assert.ok(q.code === null || typeof q.code === 'string', 'code must be string or null');
@@ -39,12 +88,20 @@ function assertValidQuestionShape(q, expectedCategoryId) {
   assert.ok(q.explanation.trim().length > 10, 'explanation must be meaningful');
   assert.equal(typeof q.scriptRef, 'string');
   assert.ok(q.scriptRef.trim().length > 0, 'scriptRef must be non-empty');
-  assert.ok(Number.isInteger(q.points) && q.points >= 2 && q.points <= 5, `points out of range: ${q.points}`);
+
+  const maxPts = q.categoryId === 'c_coding' ? 8 : 5;
+  assert.ok(
+    Number.isInteger(q.points) && q.points >= 2 && q.points <= maxPts,
+    `points out of range for ${q.id}: ${q.points}`
+  );
 
   if (q.labPreset !== null) {
     assert.equal(typeof q.labPreset, 'object');
     assert.ok(VALID_LABS.has(q.labPreset.lab), `invalid labPreset.lab: ${q.labPreset.lab}`);
-    assert.ok(q.labPreset.data !== undefined && q.labPreset.data !== null);
+    assert.ok(
+      q.labPreset.data !== undefined || q.labPreset.preset !== undefined,
+      'labPreset must specify data or preset'
+    );
   }
 
   if (q.type === 'mc') {
@@ -59,9 +116,9 @@ function assertValidQuestionShape(q, expectedCategoryId) {
   }
 }
 
-test('QUIZZES exports exact CATEGORIES, CUSTOM_SLOT, and API functions', () => {
+test('QUIZZES exports 9 CATEGORIES (incl. c_coding), drops dead CUSTOM_SLOT, and syllabus drops EXAM_DATES', () => {
   assert.ok(Array.isArray(QUIZZES.CATEGORIES));
-  assert.equal(QUIZZES.CATEGORIES.length, 8);
+  assert.equal(QUIZZES.CATEGORIES.length, 9);
   const ids = QUIZZES.CATEGORIES.map((c) => c.id);
   assert.deepEqual(ids, [
     'quicksort',
@@ -71,12 +128,15 @@ test('QUIZZES exports exact CATEGORIES, CUSTOM_SLOT, and API functions', () => {
     'complexity',
     'trees_linear',
     'graphs_design',
-    'code_output'
+    'code_output',
+    'c_coding'
   ]);
 
-  assert.equal(typeof QUIZZES.CUSTOM_SLOT, 'object');
-  assert.equal(typeof QUIZZES.CUSTOM_SLOT.label, 'string');
-  assert.ok(Array.isArray(QUIZZES.CUSTOM_SLOT.items));
+  assert.equal('CUSTOM_SLOT' in QUIZZES, false, 'dead CUSTOM_SLOT export should be removed');
+  assert.equal('EXAM_DATES' in SYLLABUS_MOD, false, 'dead EXAM_DATES export should be removed');
+  assert.equal(SYLLABUS.modules.length, 4);
+  assert.equal(VALID_TOPIC_IDS.size, 30);
+  assert.equal(SYLLABUS.kgues.length, 12);
 
   assert.equal(typeof QUIZZES.generateQuestion, 'function');
   assert.equal(typeof QUIZZES.generateExam, 'function');
@@ -84,24 +144,24 @@ test('QUIZZES exports exact CATEGORIES, CUSTOM_SLOT, and API functions', () => {
   assert.equal(typeof QUIZZES.estimateGrade, 'function');
 });
 
-test('Generating 10 questions per category (80 total): valid shapes, syllabus topicIds, and 100% checkAnswer self-consistency', () => {
+test('No-Spoiler Placeholder Regression Test across 270 generated questions (30 per category) + all playlist mini-quizzes', () => {
   const seenIds = new Set();
   let totalGenerated = 0;
 
   QUIZZES.CATEGORIES.forEach((cat, catIdx) => {
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 30; i++) {
       const q = QUIZZES.generateQuestion(cat.id, 1000 + catIdx * 100 + i);
       assertValidQuestionShape(q, cat.id);
       assert.equal(q.moduleId, cat.moduleId);
       assert.ok(!seenIds.has(q.id), `duplicate question id: ${q.id}`);
       seenIds.add(q.id);
 
-      // Canonical expected answer MUST pass checkAnswer
+      assertNoSpoilerPlaceholder(q, `${cat.id}/${q.id}`);
+
       const res = QUIZZES.checkAnswer(q, q.expected);
       assert.equal(res.correct, true, `expected answer failed for ${q.id} (${q.title}): expected="${q.expected}"`);
       assert.equal(res.expectedDisplay, q.expected);
 
-      // For MC, index must also pass and every other option must fail
       if (q.type === 'mc') {
         assert.equal(QUIZZES.checkAnswer(q, q.expectedIndex).correct, true);
         q.options.forEach((opt, idx) => {
@@ -110,13 +170,23 @@ test('Generating 10 questions per category (80 total): valid shapes, syllabus to
         });
       }
 
-      // Empty answer must always fail
       assert.equal(QUIZZES.checkAnswer(q, '').correct, false);
       totalGenerated++;
     }
   });
 
-  assert.equal(totalGenerated, 80);
+  assert.equal(totalGenerated, 270);
+
+  // Also audit every mini-quiz in data/playlist.js
+  let playlistQuizCount = 0;
+  PLAYLIST.EPISODES.forEach((ep) => {
+    ep.quiz.forEach((qz, idx) => {
+      assertNoSpoilerPlaceholder(qz, `playlist/${ep.id}/q${idx}`);
+      assert.equal(QUIZZES.checkAnswer(qz, qz.expected).correct, true, `playlist ${ep.id} q${idx} expected failed`);
+      playlistQuizCount++;
+    });
+  });
+  assert.ok(playlistQuizCount >= 35, `expected >= 35 playlist mini-quizzes, got ${playlistQuizCount}`);
 });
 
 test('Mixed category generation ("all" / omitted) works with deterministic RNG', () => {
@@ -129,7 +199,44 @@ test('Mixed category generation ("all" / omitted) works with deterministic RNG',
   assert.equal(q1.expected, q2.expected);
 });
 
-test('generateExam(18) produces 18 distinct questions balanced across all 4 modules (~60 pts)', () => {
+test('generateExam(20) default produces realistic ~90-pt GGI-1 exam with 4 distinct c_coding Teil-2 tasks', () => {
+  for (let seed = 1; seed <= 5; seed++) {
+    const exam = QUIZZES.generateExam(undefined, seed * 777);
+    assert.equal(exam.length, 20);
+
+    const promptKeys = new Set();
+    const catSet = new Set();
+    let teil1Points = 0;
+    let teil2Points = 0;
+    let codingCount = 0;
+
+    exam.forEach((q) => {
+      assertValidQuestionShape(q);
+      assertNoSpoilerPlaceholder(q, `exam20/${seed}/${q.id}`);
+      const key = `${q.prompt}\n---\n${q.code || ''}`;
+      assert.ok(!promptKeys.has(key), `duplicate prompt in exam20 seed=${seed}: ${q.title}`);
+      promptKeys.add(key);
+
+      catSet.add(q.categoryId);
+      if (q.categoryId === 'c_coding') {
+        codingCount++;
+        teil2Points += q.points;
+      } else {
+        teil1Points += q.points;
+      }
+
+      assert.equal(QUIZZES.checkAnswer(q, q.expected).correct, true);
+    });
+
+    const totalPoints = teil1Points + teil2Points;
+    assert.equal(codingCount, 4, 'exam(20) must have 4 distinct c_coding questions');
+    assert.equal(catSet.size, 9, 'exam(20) must touch all 9 categories');
+    assert.ok(teil2Points >= 28 && teil2Points <= 32, `teil2Points=${teil2Points} should be 28..32`);
+    assert.ok(totalPoints >= 72 && totalPoints <= 98, `totalPoints=${totalPoints} should be near ~90`);
+  }
+});
+
+test('generateExam(18) still produces 18 distinct balanced Teil-1 questions across all 4 modules', () => {
   for (let seed = 1; seed <= 5; seed++) {
     const exam = QUIZZES.generateExam(18, seed * 777);
     assert.equal(exam.length, 18);
@@ -142,7 +249,7 @@ test('generateExam(18) produces 18 distinct questions balanced across all 4 modu
     exam.forEach((q) => {
       assertValidQuestionShape(q);
       const key = `${q.prompt}\n---\n${q.code || ''}`;
-      assert.ok(!promptKeys.has(key), `duplicate prompt in exam seed=${seed}: ${q.title}`);
+      assert.ok(!promptKeys.has(key), `duplicate prompt in exam18 seed=${seed}: ${q.title}`);
       promptKeys.add(key);
 
       modCounts[q.moduleId] += 1;
@@ -153,19 +260,132 @@ test('generateExam(18) produces 18 distinct questions balanced across all 4 modu
     });
 
     assert.deepEqual(modCounts, { m1: 4, m2: 4, m3: 5, m4: 5 });
-    assert.equal(catSet.size, 8, 'exam should touch all 8 categories');
-    assert.ok(totalPoints >= 48 && totalPoints <= 70, `totalPoints=${totalPoints} should be near ~60`);
+    assert.equal(catSet.size, 8, 'exam(18) should touch all 8 Teil-1 categories');
+    assert.ok(totalPoints >= 48 && totalPoints <= 74, `totalPoints=${totalPoints} should be near ~60`);
   }
 });
 
+test('c_coding category covers 8 distinct Teil-2 templates and enforces strict C-code normalization', () => {
+  const distinctTags = new Set();
+  for (let i = 0; i < 100; i++) {
+    const q = QUIZZES.generateQuestion('c_coding', 12000 + i);
+    assertValidQuestionShape(q, 'c_coding');
+    assert.equal(q.type, 'code');
+    assert.equal(q.codeCheck, true);
+    assert.equal(q.placeholder, 'C-Ausdruck / Codezeile eingeben');
+    const tag = q.id
+      .replace(/^q_c_coding_/, '')
+      .replace(/_\d+$/, '')
+      .replace(/_(loop|out|cond|body|get|switch|check|clear)$/, '');
+    distinctTags.add(tag);
+    assert.equal(QUIZZES.checkAnswer(q, q.expected).correct, true);
+  }
+  assert.ok(distinctTags.size >= 8, `expected 8 distinct c_coding template families, got ${distinctTags.size}`);
+
+  // Whitespace-forgiving around operators, strict on syntax/operators/case/semicolons
+  const swapQ = { type: 'code', codeCheck: true, expected: '*a = *b;', acceptedFormats: [] };
+  assert.equal(QUIZZES.checkAnswer(swapQ, '*a = *b;').correct, true);
+  assert.equal(QUIZZES.checkAnswer(swapQ, '*a=*b;').correct, true);
+  assert.equal(QUIZZES.checkAnswer(swapQ, '  *a  =  *b ; ').correct, true);
+  assert.equal(QUIZZES.checkAnswer(swapQ, '*a = *b').correct, false, 'missing semicolon must fail');
+  assert.equal(QUIZZES.checkAnswer(swapQ, 'a = b;').correct, false, 'missing pointer dereference must fail');
+  assert.equal(QUIZZES.checkAnswer(swapQ, '*a == *b;').correct, false, 'wrong operator == must fail');
+  assert.equal(QUIZZES.checkAnswer(swapQ, '*A = *B;').correct, false, 'wrong identifier case must fail');
+
+  const listQ = { type: 'code', codeCheck: true, expected: 'neu->next = *head;', acceptedFormats: [] };
+  assert.equal(QUIZZES.checkAnswer(listQ, 'neu -> next = *head ;').correct, true);
+  assert.equal(QUIZZES.checkAnswer(listQ, 'neu->next=*head;').correct, true);
+  assert.equal(QUIZZES.checkAnswer(listQ, 'neu.next = *head;').correct, false);
+  assert.equal(QUIZZES.checkAnswer(listQ, 'neu->next = head;').correct, false);
+
+  const xorQ = {
+    type: 'code',
+    codeCheck: true,
+    expected: "str[i] != '\\0'",
+    acceptedFormats: ['str[i] != 0']
+  };
+  assert.equal(QUIZZES.checkAnswer(xorQ, "str[i]!='\\0'").correct, true);
+  assert.equal(QUIZZES.checkAnswer(xorQ, "str[ i ] != '\\0'").correct, true);
+  assert.equal(QUIZZES.checkAnswer(xorQ, "str[i] == '\\0'").correct, false);
+  assert.equal(QUIZZES.checkAnswer(xorQ, "str[i] != ' '").correct, false, 'quoted char literal must stay exact');
+
+  const bitQ = {
+    type: 'code',
+    codeCheck: true,
+    expected: 'return (val >> bit) & 1;',
+    acceptedFormats: ['return (val >> bit) & 1u;']
+  };
+  assert.equal(QUIZZES.checkAnswer(bitQ, 'return(val>>bit)&1;').correct, true);
+  assert.equal(QUIZZES.checkAnswer(bitQ, 'return (val >> bit) & 1u;').correct, true);
+  assert.equal(QUIZZES.checkAnswer(bitQ, 'return (val << bit) & 1;').correct, false);
+  assert.equal(QUIZZES.checkAnswer(bitQ, 'return (val >> bit) & 1').correct, false);
+});
+
+test('New Teil-1 generators (Heap-Classifier, Insertion Sort, Adjazenzmatrix t4_6, Kruskal Order, BST Leaves) are reachable and accurate', () => {
+  const seen = {
+    hs_prop: 0,
+    ins_sort: 0,
+    adj_matrix: 0,
+    kruskal_ext: 0,
+    bst_leaves: 0
+  };
+
+  for (let i = 0; i < 80; i++) {
+    const qSort = QUIZZES.generateQuestion('quicksort', 20000 + i);
+    if (qSort.id.includes('hs_prop')) {
+      seen.hs_prop++;
+      assert.equal(qSort.points, 4);
+      assert.equal(qSort.type, 'mc');
+      assert.ok(qSort.options.includes('Min-Heap'));
+      assert.ok(qSort.options.includes('Max-Heap'));
+      assert.ok(qSort.options.includes('Kein Heap'));
+    }
+    if (qSort.id.includes('ins_sort')) {
+      seen.ins_sort++;
+      assert.equal(qSort.points, 2);
+      assert.equal(qSort.topicId, 't3_4');
+    }
+
+    const qGraph = QUIZZES.generateQuestion('graphs_design', 21000 + i);
+    if (qGraph.id.includes('adj_matrix')) {
+      seen.adj_matrix++;
+      assert.equal(qGraph.points, 2);
+      assert.equal(qGraph.topicId, 't4_6');
+    }
+    if (qGraph.id.includes('kruskal_order') || qGraph.id.includes('kruskal_rej')) {
+      seen.kruskal_ext++;
+      assert.equal(qGraph.points, 5);
+      assert.equal(qGraph.labPreset.lab, 'graph');
+      assert.equal(qGraph.labPreset.data.algo, 'kruskal');
+    }
+
+    const qTree = QUIZZES.generateQuestion('trees_linear', 22000 + i);
+    if (qTree.id.includes('bst_leaves')) {
+      seen.bst_leaves++;
+      assert.equal(qTree.points, 3);
+      assert.equal(qTree.topicId, 't4_4');
+      const tr = ALGOS.bstAvlTrace(qTree.labPreset.data.keys, { avl: false, mode: 'incremental' });
+      const countLeaves = (node) => (!node ? 0 : !node.left && !node.right ? 1 : countLeaves(node.left) + countLeaves(node.right));
+      assert.equal(qTree.expected, String(countLeaves(tr.finalTree)));
+    }
+  }
+
+  assert.ok(seen.hs_prop >= 3, `expected hs_prop, got ${seen.hs_prop}`);
+  assert.ok(seen.ins_sort >= 3, `expected ins_sort, got ${seen.ins_sort}`);
+  assert.ok(seen.adj_matrix >= 3, `expected adj_matrix (t4_6), got ${seen.adj_matrix}`);
+  assert.ok(seen.kruskal_ext >= 3, `expected kruskal_order/rej, got ${seen.kruskal_ext}`);
+  assert.ok(seen.bst_leaves >= 3, `expected bst_leaves, got ${seen.bst_leaves}`);
+});
+
 test('Algorithm-backed questions match ALGOS ground truth dynamically and attach labPreset', () => {
-  // Check Quicksort & Heapsort
   let qsChecked = 0;
   let hsChecked = 0;
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 60; i++) {
     const q = QUIZZES.generateQuestion('quicksort', 5000 + i);
-    assert.ok(q.labPreset !== null);
-    if (q.labPreset.lab === 'quicksort') {
+    if (!q.id.includes('ins_sort')) {
+      assert.ok(q.labPreset !== null, `expected labPreset on ${q.id}`);
+    }
+    if (q.labPreset && q.labPreset.lab === 'quicksort') {
       qsChecked++;
       const trace = ALGOS.quicksortTrace(q.labPreset.data.array);
       if (q.id.includes('qs_arr1')) {
@@ -174,7 +394,7 @@ test('Algorithm-backed questions match ALGOS ground truth dynamically and attach
         const expectedSeq = trace.partitionCalls.slice(0, 3).map((c) => c.returnedK).join(', ');
         assert.equal(q.expected, expectedSeq);
       }
-    } else if (q.labPreset.lab === 'heapsort') {
+    } else if (q.labPreset && q.labPreset.lab === 'heapsort') {
       hsChecked++;
       const trace = ALGOS.heapsortTrace(q.labPreset.data.array);
       if (q.id.includes('hs_build')) {
@@ -184,7 +404,6 @@ test('Algorithm-backed questions match ALGOS ground truth dynamically and attach
   }
   assert.ok(qsChecked >= 5 && hsChecked >= 5, `expected both QS (${qsChecked}) and HS (${hsChecked})`);
 
-  // Check AVL / Ringpuffer lab presets
   let avlCount = 0;
   let ringCount = 0;
   for (let i = 0; i < 40; i++) {
@@ -194,7 +413,6 @@ test('Algorithm-backed questions match ALGOS ground truth dynamically and attach
   }
   assert.ok(avlCount >= 5 && ringCount >= 3);
 
-  // Check Graph lab presets
   let graphCount = 0;
   for (let i = 0; i < 30; i++) {
     const q = QUIZZES.generateQuestion('graphs_design', 7000 + i);
@@ -202,7 +420,6 @@ test('Algorithm-backed questions match ALGOS ground truth dynamically and attach
   }
   assert.ok(graphCount >= 10);
 
-  // Check Bits lab presets
   let bitsCount = 0;
   for (let i = 0; i < 30; i++) {
     const q = QUIZZES.generateQuestion('bits_control', 8000 + i);
@@ -224,8 +441,91 @@ test('code_output includes at least 12 distinct verified GGI-1 C/C++ snippets', 
   assert.ok(distinctTags.size >= 12, `expected >= 12 distinct code_output templates, got ${distinctTags.size}`);
 });
 
+test('data/playlist.js schema: 4 blocks, 22 episodes, valid topicIds, drillCategory, labPreset, YouTube IDs & mini-quizzes', () => {
+  assert.ok(Array.isArray(PLAYLIST.BLOCKS));
+  assert.equal(PLAYLIST.BLOCKS.length, 4);
+  const blockIds = new Set(PLAYLIST.BLOCKS.map((b) => b.id));
+  PLAYLIST.BLOCKS.forEach((b) => {
+    assert.ok(['m1', 'm2', 'm3', 'm4'].includes(b.moduleId), `invalid block moduleId: ${b.moduleId}`);
+    assert.ok(typeof b.title === 'string' && b.title.length > 0);
+  });
+
+  assert.ok(Array.isArray(PLAYLIST.EPISODES));
+  assert.equal(PLAYLIST.EPISODES.length, 22);
+
+  const epIds = new Set();
+  let totalVideos = 0;
+
+  PLAYLIST.EPISODES.forEach((ep, idx) => {
+    assert.equal(ep.id, `ep${String(idx + 1).padStart(2, '0')}`);
+    assert.equal(ep.num, String(idx + 1).padStart(2, '0'));
+    assert.ok(!epIds.has(ep.id));
+    epIds.add(ep.id);
+
+    assert.ok(blockIds.has(ep.blockId), `invalid blockId on ${ep.id}: ${ep.blockId}`);
+    assert.ok(typeof ep.title === 'string' && ep.title.trim().length > 0);
+    assert.ok(typeof ep.chapter === 'string' && ep.chapter.trim().length > 0);
+    assert.ok(typeof ep.duration === 'string' && ep.duration.trim().length > 0);
+    assert.ok(Number.isInteger(ep.examPoints) && ep.examPoints >= 1);
+
+    assert.ok(Array.isArray(ep.topicIds) && ep.topicIds.length >= 1, `${ep.id}: topicIds required`);
+    ep.topicIds.forEach((tid) => {
+      assert.ok(VALID_TOPIC_IDS.has(tid), `${ep.id}: invalid topicId "${tid}"`);
+    });
+
+    assert.ok(
+      VALID_CATEGORY_IDS.has(ep.drillCategory),
+      `${ep.id}: invalid drillCategory "${ep.drillCategory}"`
+    );
+
+    if (ep.labPreset !== null) {
+      assert.equal(typeof ep.labPreset, 'object');
+      assert.ok(VALID_LABS.has(ep.labPreset.lab), `${ep.id}: invalid labPreset.lab "${ep.labPreset.lab}"`);
+      assert.ok(
+        ep.labPreset.preset !== undefined || ep.labPreset.data !== undefined,
+        `${ep.id}: labPreset must have preset or data`
+      );
+    }
+
+    assert.ok(Array.isArray(ep.videos) && ep.videos.length >= 1, `${ep.id}: at least 1 video required`);
+    ep.videos.forEach((v) => {
+      assert.match(v.id, /^[A-Za-z0-9_-]{11}$/, `${ep.id}: invalid YouTube ID "${v.id}"`);
+      assert.ok(['EN', 'DE'].includes(v.lang), `${ep.id}: invalid video lang "${v.lang}"`);
+      assert.ok(typeof v.label === 'string' && v.label.length > 0);
+      assert.ok(typeof v.channel === 'string' && v.channel.length > 0);
+      totalVideos++;
+    });
+
+    assert.ok(Array.isArray(ep.summary) && ep.summary.length >= 3);
+    ep.summary.forEach((line) => {
+      assert.ok(!/<\/?(?:code|strong|em|b|i|br)\b/i.test(line), `${ep.id}: summary should not contain raw HTML tags`);
+    });
+    assert.ok(typeof ep.code === 'string' && ep.code.length > 0);
+    assert.ok(ep.trap && typeof ep.trap.title === 'string' && typeof ep.trap.text === 'string');
+    assert.ok(!/<\/?(?:code|strong|em|b|i|br)\b/i.test(ep.trap.text), `${ep.id}: trap.text should not contain raw HTML tags`);
+
+    assert.ok(Array.isArray(ep.quiz) && ep.quiz.length >= 1);
+    ep.quiz.forEach((qz, qIdx) => {
+      assert.ok(['mc', 'number', 'text', 'code'].includes(qz.type), `${ep.id} q${qIdx}: invalid type`);
+      assert.ok(typeof qz.q === 'string' && qz.q.length > 0);
+      assert.ok(typeof qz.explain === 'string' && qz.explain.length > 5);
+      assert.ok(Array.isArray(qz.acceptedFormats));
+      if (qz.type === 'mc') {
+        assert.ok(Array.isArray(qz.options) && qz.options.length === 4);
+        assert.equal(qz.options[qz.expectedIndex], qz.expected);
+      } else {
+        assert.equal(qz.options, null);
+        assert.equal(qz.expectedIndex, null);
+      }
+      assertNoSpoilerPlaceholder(qz, `${ep.id} q${qIdx}`);
+      assert.equal(QUIZZES.checkAnswer(qz, qz.expected).correct, true);
+    });
+  });
+
+  assert.ok(totalVideos >= 41, `expected >= 41 curated videos, got ${totalVideos}`);
+});
+
 test('checkAnswer handles forgiving formats and strictly rejects wrong answers', () => {
-  // 1. Comma / space / bracket / arrow sequence equivalence
   const seqQ = { type: 'text', expected: '10, 5, 15', acceptedFormats: [] };
   assert.equal(QUIZZES.checkAnswer(seqQ, '10, 5, 15').correct, true);
   assert.equal(QUIZZES.checkAnswer(seqQ, '10 5 15').correct, true);
@@ -236,7 +536,6 @@ test('checkAnswer handles forgiving formats and strictly rejects wrong answers',
   assert.equal(QUIZZES.checkAnswer(seqQ, '10515').correct, false);
   assert.equal(QUIZZES.checkAnswer(seqQ, '10, 5').correct, false);
 
-  // 2. Hex prefix & case insensitivity
   const hexQ = { type: 'text', expected: '0xF0', acceptedFormats: ['F0'] };
   assert.equal(QUIZZES.checkAnswer(hexQ, '0xF0').correct, true);
   assert.equal(QUIZZES.checkAnswer(hexQ, '0xf0').correct, true);
@@ -246,7 +545,6 @@ test('checkAnswer handles forgiving formats and strictly rejects wrong answers',
   assert.equal(QUIZZES.checkAnswer(hexQ, 'F1').correct, false);
   assert.equal(QUIZZES.checkAnswer(hexQ, '240').correct, false);
 
-  // 3. Numeric equality & rejection
   const numQ = { type: 'number', expected: '-16', acceptedFormats: [] };
   assert.equal(QUIZZES.checkAnswer(numQ, '-16').correct, true);
   assert.equal(QUIZZES.checkAnswer(numQ, '  -16  ').correct, true);
@@ -260,7 +558,6 @@ test('checkAnswer handles forgiving formats and strictly rejects wrong answers',
   assert.equal(QUIZZES.checkAnswer(floatQ, '+3.5').correct, true);
   assert.equal(QUIZZES.checkAnswer(floatQ, '3.6').correct, false);
 
-  // 4. Big-O notation formats
   const bigOQ = { type: 'text', expected: 'O(n log n)', acceptedFormats: [] };
   assert.equal(QUIZZES.checkAnswer(bigOQ, 'O(n log n)').correct, true);
   assert.equal(QUIZZES.checkAnswer(bigOQ, 'O(n*log(n))').correct, true);
@@ -275,7 +572,6 @@ test('checkAnswer handles forgiving formats and strictly rejects wrong answers',
   assert.equal(QUIZZES.checkAnswer(sqQ, 'o(n*n)').correct, true);
   assert.equal(QUIZZES.checkAnswer(sqQ, 'O(n^3)').correct, false);
 
-  // 5. MC option text vs index collision guard
   const mcNumQ = {
     type: 'mc',
     options: ['1', '2', '3', '4'],
@@ -301,7 +597,6 @@ test('checkAnswer handles forgiving formats and strictly rejects wrong answers',
   assert.equal(QUIZZES.checkAnswer(mcTextQ, '0').correct, false);
   assert.equal(QUIZZES.checkAnswer(mcTextQ, 'LL-Fall').correct, false);
 
-  // 6. Null / undefined inputs
   assert.equal(QUIZZES.checkAnswer(seqQ, null).correct, false);
   assert.equal(QUIZZES.checkAnswer(seqQ, undefined).correct, false);
 });

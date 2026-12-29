@@ -1,24 +1,34 @@
 <!DOCTYPE html>
-<html lang="de" data-theme="light">
+<html lang="de">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Lernplan, Algorithmen-Visualisierung und Klausurtrainer für Grundgebiete der Informatik 1.">
-  <meta name="theme-color" content="#13202D">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Video-Kurs, Lernplan, Algorithmen-Visualisierung und Klausurtrainer für Grundgebiete der Informatik 1.">
+  <meta name="theme-color" content="#F2F2F7">
   <title>GGI 1 · Lern- &amp; Dynexite-Trainer</title>
   <link rel="icon" type="image/svg+xml" href="assets/icons/icon.svg">
   <link rel="manifest" href="manifest.webmanifest">
   <script>
     (function () {
       try {
+        var pref = 'system';
         var raw = localStorage.getItem('ggi1_trainer_v1');
-        if (!raw) return;
-        var parsed = JSON.parse(raw);
-        if (parsed && parsed.settings && parsed.settings.theme === 'dark') {
-          document.documentElement.setAttribute('data-theme', 'dark');
-          var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute('content', '#080C12');
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          var t = parsed && parsed.settings && parsed.settings.theme;
+          if (t === 'light' || t === 'dark' || t === 'system') pref = t;
         }
+        var isDark =
+          pref === 'dark' ||
+          (pref === 'system' &&
+            window.matchMedia &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches);
+        var effective = isDark ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', effective);
+        document.documentElement.setAttribute('data-theme-pref', pref);
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', isDark ? '#000000' : '#F2F2F7');
       } catch (_e) {}
     })();
   </script>
@@ -28,14 +38,15 @@
   <a class="skip-link" href="#main-canvas">Direkt zum Arbeitsbereich</a>
 
   <div class="app-shell">
-    <aside class="rail" id="app-rail" aria-label="Hauptnavigation">
+    <!-- Desktop Left Liquid Glass Sidebar (>= 900px) -->
+    <aside class="rail glass" id="app-rail" aria-label="Hauptnavigation">
       <div class="rail-brand">
         <span class="rail-brand-mark" aria-hidden="true">
           <svg class="brand-svg" viewBox="0 0 36 36" fill="none">
-            <rect x="1.5" y="1.5" width="33" height="33" rx="7" fill="#1B2B3C" stroke="#2E445C" stroke-width="1.5"/>
-            <path d="M18.5 11.5H12.5C10.5 11.5 9.5 12.7 9.5 14.5V21.5C9.5 23.3 10.5 24.5 12.5 24.5H18.5V18.5H14.5" stroke="#EDF2F7" stroke-width="2.4" stroke-linecap="square" stroke-linejoin="miter"/>
-            <path d="M23 14.2L26 11.5V24.5" stroke="#53A8FF" stroke-width="2.4" stroke-linecap="square" stroke-linejoin="miter"/>
-            <line x1="22.5" y1="24.5" x2="29" y2="24.5" stroke="#53A8FF" stroke-width="2" stroke-linecap="square"/>
+            <rect x="1.5" y="1.5" width="33" height="33" rx="9" fill="var(--accent-fill)"/>
+            <path d="M18.5 11.5H12.5C10.5 11.5 9.5 12.7 9.5 14.5V21.5C9.5 23.3 10.5 24.5 12.5 24.5H18.5V18.5H14.5" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M23 14.2L26 11.5V24.5" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <line x1="22.5" y1="24.5" x2="28.5" y2="24.5" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
           </svg>
         </span>
         <div class="rail-brand-text">
@@ -47,12 +58,20 @@
       <nav class="rail-nav" aria-label="Arbeitsbereiche">
         <button type="button" class="rail-item is-active" data-view="overview" aria-current="page">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="3" width="7" height="7" rx="1"/>
-            <rect x="14" y="3" width="7" height="7" rx="1"/>
-            <rect x="3" y="14" width="7" height="7" rx="1"/>
-            <rect x="14" y="14" width="7" height="7" rx="1"/>
+            <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+            <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+            <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+            <rect x="14" y="14" width="7" height="7" rx="1.5"/>
           </svg>
           <span class="rail-item-label">Übersicht</span>
+        </button>
+
+        <button type="button" class="rail-item" data-view="course">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/>
+            <polygon points="10 8 16 12 10 16 10 8"/>
+          </svg>
+          <span class="rail-item-label">Video-Kurs</span>
         </button>
 
         <button type="button" class="rail-item" data-view="syllabus">
@@ -64,7 +83,7 @@
             <path d="M4 12l1 1 2-2"/>
             <circle cx="5" cy="18" r="1"/>
           </svg>
-          <span class="rail-item-label">Lernplan &amp; Quellen</span>
+          <span class="rail-item-label">Lernplan</span>
         </button>
 
         <button type="button" class="rail-item" data-view="lab">
@@ -75,7 +94,7 @@
             <path d="M10.6 7.1L7.4 15.8"/>
             <path d="M13.4 7.1L16.6 15.8"/>
           </svg>
-          <span class="rail-item-label">Algorithmen-Labor</span>
+          <span class="rail-item-label">Labor</span>
         </button>
 
         <button type="button" class="rail-item" data-view="trainer">
@@ -84,17 +103,8 @@
             <circle cx="12" cy="12" r="5"/>
             <circle cx="12" cy="12" r="1.5"/>
           </svg>
-          <span class="rail-item-label">Dynexite-Trainer</span>
+          <span class="rail-item-label">Trainer</span>
           <span class="rail-badge" id="nav-badge-mistakes" hidden>0</span>
-        </button>
-
-        <button type="button" class="rail-item" data-view="reference">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 3l8 4v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V7l8-4z"/>
-            <path d="M12 8v5"/>
-            <circle cx="12" cy="16.5" r="0.6" fill="currentColor"/>
-          </svg>
-          <span class="rail-item-label">Prüfungsfallen &amp; Matrix</span>
         </button>
       </nav>
 
@@ -115,7 +125,7 @@
 
       <div class="rail-footer">
         <button type="button" class="rail-sync-btn" id="sync-open-btn">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 12a9 9 0 0 0-15.5-6.3L3 8"/>
             <path d="M3 3v5h5"/>
             <path d="M3 12a9 9 0 0 0 15.5 6.3L21 16"/>
@@ -127,23 +137,15 @@
       </div>
     </aside>
 
-    <div class="rail-backdrop" id="rail-backdrop" hidden></div>
-
+    <!-- Main Workspace -->
     <div class="workspace">
-      <header class="topbar">
+      <header class="topbar glass">
         <div class="topbar-left">
-          <button type="button" class="menu-toggle" id="menu-toggle" aria-label="Navigation öffnen" aria-controls="app-rail" aria-expanded="false">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="4" y1="7" x2="20" y2="7"/>
-              <line x1="4" y1="12" x2="20" y2="12"/>
-              <line x1="4" y1="17" x2="20" y2="17"/>
-            </svg>
-          </button>
           <h1 class="topbar-title" id="topbar-title">Übersicht</h1>
         </div>
 
         <div class="topbar-utils">
-          <button type="button" class="util-pill" id="countdown-pill" title="Klausurtermine &amp; Fortschritt anzeigen">
+          <button type="button" class="util-pill" id="countdown-pill" title="Klausurtermine und Fortschritt anzeigen">
             <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="3" y="4" width="18" height="17" rx="2"/>
               <line x1="8" y1="2" x2="8" y2="6"/>
@@ -162,9 +164,21 @@
             <span class="util-pill-text">Fehler-Queue: 0</span>
           </button>
 
-          <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Zum dunklen Design wechseln" aria-pressed="false">
-            <svg class="icon icon--sm icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
+          <button type="button" class="util-pill util-pill--sync" id="sync-top-btn" aria-label="Sync und Backup öffnen" title="Sync &amp; Backup">
+            <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 0 0-15.5-6.3L3 8"/>
+              <path d="M3 3v5h5"/>
+              <path d="M3 12a9 9 0 0 0 15.5 6.3L21 16"/>
+              <path d="M16 16h5v5"/>
+            </svg>
+            <span class="sync-dot" id="sync-top-dot" data-status="idle" aria-hidden="true"></span>
+          </button>
+
+          <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Erscheinungsbild wechseln" title="Erscheinungsbild: System / Hell / Dunkel">
+            <svg class="icon icon--sm icon-system" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="3" width="20" height="14" rx="2"/>
+              <line x1="8" y1="21" x2="16" y2="21"/>
+              <line x1="12" y1="17" x2="12" y2="21"/>
             </svg>
             <svg class="icon icon--sm icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="4"/>
@@ -177,21 +191,81 @@
               <line x1="4.9" y1="19.1" x2="7.1" y2="16.9"/>
               <line x1="16.9" y1="7.1" x2="19.1" y2="4.9"/>
             </svg>
-            <span class="theme-toggle-label">Dunkel</span>
+            <svg class="icon icon--sm icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
+            </svg>
+            <span class="theme-toggle-label">Auto</span>
           </button>
         </div>
       </header>
 
       <main class="main-canvas" id="main-canvas" tabindex="-1">
         <section id="view-overview" class="view is-active" aria-label="Übersicht"></section>
-        <section id="view-syllabus" class="view" aria-label="Lernplan und Quellen" hidden></section>
+        <section id="view-course" class="view" aria-label="Video-Kurs" hidden></section>
+        <section id="view-syllabus" class="view" aria-label="Lernplan, KGÜ und Prüfungsfallen" hidden></section>
         <section id="view-lab" class="view" aria-label="Algorithmen-Labor" hidden></section>
         <section id="view-trainer" class="view" aria-label="Dynexite-Trainer" hidden></section>
-        <section id="view-reference" class="view" aria-label="Prüfungsfallen und Komplexitäts-Matrix" hidden></section>
       </main>
     </div>
   </div>
 
+  <!-- Mobile Floating Liquid Glass Bottom Tab Bar (< 900px) -->
+  <nav class="tab-bar glass" id="mobile-tab-bar" aria-label="Hauptnavigation">
+    <button type="button" class="tab-item is-active" data-view="overview" aria-current="page">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+        <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+        <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+        <rect x="14" y="14" width="7" height="7" rx="1.5"/>
+      </svg>
+      <span class="tab-label">Übersicht</span>
+    </button>
+
+    <button type="button" class="tab-item" data-view="course">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9"/>
+        <polygon points="10 8 16 12 10 16 10 8"/>
+      </svg>
+      <span class="tab-label">Kurs</span>
+    </button>
+
+    <button type="button" class="tab-item" data-view="syllabus">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M9 6h11"/>
+        <path d="M9 12h11"/>
+        <path d="M9 18h11"/>
+        <path d="M4 6l1 1 2-2"/>
+        <path d="M4 12l1 1 2-2"/>
+        <circle cx="5" cy="18" r="1"/>
+      </svg>
+      <span class="tab-label">Lernplan</span>
+    </button>
+
+    <button type="button" class="tab-item" data-view="lab">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="5" r="2.5"/>
+        <circle cx="6" cy="18" r="2.5"/>
+        <circle cx="18" cy="18" r="2.5"/>
+        <path d="M10.6 7.1L7.4 15.8"/>
+        <path d="M13.4 7.1L16.6 15.8"/>
+      </svg>
+      <span class="tab-label">Labor</span>
+    </button>
+
+    <button type="button" class="tab-item" data-view="trainer">
+      <span class="tab-icon-wrap">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"/>
+          <circle cx="12" cy="12" r="5"/>
+          <circle cx="12" cy="12" r="1.5"/>
+        </svg>
+        <span class="tab-badge" id="tab-badge-mistakes" hidden>0</span>
+      </span>
+      <span class="tab-label">Trainer</span>
+    </button>
+  </nav>
+
+  <!-- Sync & Backup Sheet Dialog -->
   <dialog id="sync-dialog" class="modal-dialog" aria-labelledby="sync-dialog-title">
     <div class="modal-header">
       <h2 class="modal-title" id="sync-dialog-title">Sync &amp; Backup</h2>
@@ -210,6 +284,7 @@
 
   <script src="data/syllabus.js"></script>
   <script src="data/cheatsheet.js"></script>
+  <script src="data/playlist.js"></script>
   <script src="js/algos.js"></script>
   <script src="data/quizzes.js"></script>
   <script src="js/store.js"></script>

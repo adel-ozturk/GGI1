@@ -4,16 +4,16 @@ Kleine Web-App zum Lernen und Üben für Grundgebiete der Informatik 1 (GGI 1). 
 
 ## Was drin ist
 
-- Lernplan mit 4 Modulen (Kapitel 1 bis 11 + 9.4 AVL), dreistufigem Status (`Offen`, `Verstanden`, `Klausursicher`), Markierungen, Notizen und Links zu Vorlesung, Übungen und Referenzseiten.
-- Fünf interaktive Algorithmen-Labore nach den Konventionen aus dem Skript:
+- **Video-Kurs (22 Episoden):** Strukturierter Kurs in 4 Blöcken mit Kurz-Skript, Prüfungsfallen, Mini-Quiz, Notizen und direktem Sprung ins passende Labor oder Training.
+- **Lernplan & Quellen:** 4 Module (Kapitel 1 bis 11 + 9.4 AVL), dreistufiger Status (`Offen`, `Verstanden`, `Klausursicher`), Markierungen, Notizen, KGÜ 01–12 sowie Top-15 Prüfungsfallen und abdeckbare Komplexitäts-Matrix.
+- **Fünf interaktive Algorithmen-Labore** nach den Konventionen aus dem Skript:
   - Quicksort (Kap. 7.2, Hoare/Sedgewick mit Pivot `A[r]` und linker Teilfolge zuerst, inkl. Vergleich zu Lomuto)
   - Min-Heapsort (Kap. 7.3, 1-indiziert mit leerem `A[0]`, absteigende Sortierung, Array + SVG-Baum)
   - BST und AVL-Bäume (Kap. 9.4, Blatthöhe `h = 1`, `bf = hL - hR`, Monatsbaum-Beispiel und Traversierungen)
   - Graphen (Kap. 10, Dijkstra mit `BLUE`/`GREEN`/`ORANGE`, DFS, BFS und Kruskal)
   - 8-Bit-Arithmetik (2er-Komplement, arithmetischer vs. logischer Shift) und Ringpuffer-Queue (`first = 0`, `last = 1`)
-- Aufgabentrainer mit zufällig erzeugten Aufgaben in 8 Kategorien (inkl. C/C++ Code-Ausgabe), automatischer Fehler-Queue, Sprung ins passende Labor und 90-Minuten-Simulation.
-- Übersicht der 15 häufigsten Fehlerquellen (Falsch vs. Richtig) und abdeckbare Komplexitätstabelle zum Abfragen.
-- Hell- und Dunkelmodus, Fokus-Timer (25 oder 90 Minuten), Tastaturkürzel, JSON-Backup und optionaler Sync über ein privates GitHub Gist.
+- **Aufgabentrainer & 90-Minuten-Simulation:** Zufällig erzeugte Aufgaben inkl. C/C++ Code-Ausgabe und Teil-2 C-Lückencode, automatischer Fehler-Queue, Sprung ins passende Labor und Klausursimulation.
+- **System-, Hell- und Dunkel-Design**, Fokus-Timer (25 oder 90 Minuten), Tastaturkürzel, JSON-Backup sowie automatischer GitHub-Gist-Sync mit konfliktfreiem Merge und Geräte-Kopplung per Link oder lokalem QR-Code.
 
 ## Lokal starten
 
@@ -33,12 +33,12 @@ Oder einfach den Ordner in VS Code öffnen und `index.html` mit Live Server star
 
 ## Tests
 
-Für die Algorithmen und Aufgabengeneratoren gibt es Node-Tests (Node 20+):
+Für die Algorithmen, Aufgabengeneratoren und Store/Sync-Logik gibt es Node-Tests (Node 20+):
 
 ```powershell
-node --test tests/algos.test.js tests/quizzes.test.js
+node --test tests/algos.test.js tests/quizzes.test.js tests/store-sync.test.js
 ```
 
 ## Sync und Datenschutz
 
-Alle Lernstände, Notizen und eigene Klausurtermine bleiben lokal im Browser (`localStorage`). Wenn der optionale GitHub-Gist-Sync genutzt wird, landet das Token ebenfalls nur lokal im Browser und nie im Repository.
+Alle Lernstände, Notizen und eigene Klausurtermine bleiben lokal im Browser (`localStorage`). Wenn der optionale GitHub-Gist-Sync genutzt wird, landet das Token ebenfalls nur lokal im Browser und nie im Repository; auch QR-Codes zur Geräte-Kopplung werden vollständig lokal erzeugt.

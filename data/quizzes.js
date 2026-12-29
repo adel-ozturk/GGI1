@@ -28,19 +28,14 @@
     { id: 'complexity', moduleId: 'm3', label: 'O-Notation & Komplexitätsklassen (Kap. 6–7)', short: 'O-Notation' },
     { id: 'trees_linear', moduleId: 'm4', label: 'Bäume, AVL, Stacks & Ringpuffer (Kap. 8–9)', short: 'Bäume & Linear' },
     { id: 'graphs_design', moduleId: 'm4', label: 'Graphen & Algorithmenentwurf (Kap. 10–11)', short: 'Graphen & Entwurf' },
-    { id: 'code_output', moduleId: 'm2', label: 'C/C++ Code-Ausgabe-Challenge (stdout)', short: 'Code-Ausgabe' }
+    { id: 'code_output', moduleId: 'm2', label: 'C/C++ Code-Ausgabe-Challenge (stdout)', short: 'Code-Ausgabe' },
+    { id: 'c_coding', moduleId: 'm2', label: 'Teil 2: C-Lückencode & Codescape', short: 'C-Lückencode' }
   ];
 
   const CATEGORY_MAP = Object.create(null);
   CATEGORIES.forEach((cat) => {
     CATEGORY_MAP[cat.id] = cat;
   });
-
-  // Slot für eigene Aufgaben und Probeklausur
-  const CUSTOM_SLOT = {
-    label: 'Eigene Aufgaben & Probeklausur',
-    items: []
-  };
 
   // Topic ID mapping aligned 1:1 with data/syllabus.js (t1_1..t1_7, t2_1..t2_7, t3_1..t3_7, t4_1..t4_9)
   const TOPIC_MAP = {
@@ -69,6 +64,7 @@
     trees_bst: 't4_4',
     trees_trav: 't4_3',
     trees_avl: 't4_5',
+    graphs_repr: 't4_6',
     graphs_traversal: 't4_8',
     graphs_dijkstra: 't4_7',
     graphs_kruskal: 't4_8',
@@ -150,7 +146,7 @@
     return Object.assign({}, base, {
       type: 'mc',
       options,
-      placeholder: 'Option 1–4 wählen',
+      placeholder: 'Option wählen',
       expected: options[expectedIndex],
       expectedIndex,
       acceptedFormats: base.acceptedFormats || []
@@ -260,7 +256,7 @@
       prompt: `Auf das 0-indizierte Feld A wird Quicksort exakt nach Skript Kap. 7.2 (Hoare/Sedgewick, Pivot = A[r], i von links, j von r-1, linke Teilfolge quick_sort(A, l, k-1) zuerst) angewendet. Welchen Wert k gibt der ${targetCall}. Aufruf von partition zurück?`,
       code: `Index: ${arr.map((_, idx) => String(idx).padStart(2, ' ')).join(' ')}\nA    : ${arr.map((v) => String(v).padStart(2, ' ')).join(' ')}`,
       options: null,
-      placeholder: 'z. B. 3',
+      placeholder: 'Ganze Zahl eingeben',
       expected: String(callInfo.returnedK),
       expectedIndex: null,
       acceptedFormats: [],
@@ -289,7 +285,7 @@
       prompt: `Führe exakt einen Aufruf von partition(A, 0, ${len - 1}) nach Skript Kap. 7.2 (Pivot = A[${len - 1}] = ${first.pivotVal}) auf dem Feld A aus. Wie lautet das Feld A direkt nach dem abschließenden Pivot-Tausch exchange(&A[i], &A[k])?`,
       code: `A = [${arr.join(', ')}]`,
       options: null,
-      placeholder: 'z. B. 16, 29, 34, ...',
+      placeholder: 'Werte mit Komma oder Leerzeichen',
       expected: expectedStr,
       expectedIndex: null,
       acceptedFormats: [first.arrayAfter.join(' ')],
@@ -380,7 +376,7 @@
       prompt: `Gegeben ist das 1-indizierte Feld A[1..${arr.length}] (A[0] bleibt unbenutzt). Wie lautet A[1..${arr.length}] unmittelbar nach der Heap-Aufbauphase (sink für k = floor(N/2) = ${Math.floor(arr.length / 2)} abwärts bis 1) beim Min-Heapsort nach Skript Kap. 7.3?`,
       code: `A[1..${arr.length}] = [${arr.join(', ')}]   (A[0] unbenutzt)`,
       options: null,
-      placeholder: 'z. B. 22, 27, 45, ...',
+      placeholder: 'Werte mit Komma oder Leerzeichen',
       expected: expectedStr,
       expectedIndex: null,
       acceptedFormats: [trace.heapAfterBuild.join(' ')],
@@ -408,7 +404,7 @@
       prompt: `Das 1-indizierte Feld A[1..${arr.length}] (A[0] unbenutzt) wird mit dem Min-Heapsort aus Skript Kap. 7.3 vollständig sortiert (Wurzel A[1] wird wiederholt ans Ende A[end] getauscht). Welcher Wert steht am Ende an Position A[${pos1Based}]?`,
       code: `A[1..${arr.length}] = [${arr.join(', ')}]`,
       options: null,
-      placeholder: 'z. B. 95',
+      placeholder: 'Ganze Zahl eingeben',
       expected: String(expectedVal),
       expectedIndex: null,
       acceptedFormats: [],
@@ -419,16 +415,153 @@
     };
   }
 
+  function isMinHeap1Based(arr) {
+    for (let k = 1; k <= Math.floor(arr.length / 2); k++) {
+      const left = 2 * k;
+      const right = 2 * k + 1;
+      if (left <= arr.length && arr[k - 1] > arr[left - 1]) return false;
+      if (right <= arr.length && arr[k - 1] > arr[right - 1]) return false;
+    }
+    return true;
+  }
+
+  function isMaxHeap1Based(arr) {
+    for (let k = 1; k <= Math.floor(arr.length / 2); k++) {
+      const left = 2 * k;
+      const right = 2 * k + 1;
+      if (left <= arr.length && arr[k - 1] < arr[left - 1]) return false;
+      if (right <= arr.length && arr[k - 1] < arr[right - 1]) return false;
+    }
+    return true;
+  }
+
+  function genHeapPropertyClassifier(rng) {
+    const ALGOS = getAlgos();
+    const kind = pick(rng, ['min', 'max', 'both', 'none']);
+    let arr;
+
+    if (kind === 'min') {
+      if (rng() < 0.3) {
+        arr = [16, 22, 38, 38, 36, 52, 67, 58, 59, 59, 43];
+      } else {
+        const raw = uniqueInts(rng, randInt(rng, 7, 9), 11, 95);
+        arr = ALGOS.heapsortTrace(raw).heapAfterBuild.slice();
+      }
+    } else if (kind === 'max') {
+      const raw = uniqueInts(rng, randInt(rng, 7, 9), 11, 95);
+      arr = ALGOS.heapsortTrace(raw.map((v) => -v)).heapAfterBuild.map((v) => -v);
+    } else if (kind === 'both') {
+      const v = randInt(rng, 12, 88);
+      arr = Array.from({ length: randInt(rng, 6, 8) }, () => v);
+    } else {
+      const raw = uniqueInts(rng, 7, 15, 92);
+      arr = ALGOS.heapsortTrace(raw).heapAfterBuild.slice();
+      // Deliberately violate both Min-Heap and Max-Heap invariants
+      const maxVal = Math.max(...arr) + 5;
+      const minVal = Math.min(...arr) - 5;
+      arr[1] = maxVal; // A[2] > its children A[4], A[5] -> breaks Min-Heap
+      arr[2] = minVal; // A[3] < its children A[6], A[7] -> breaks Max-Heap
+    }
+
+    const minOk = isMinHeap1Based(arr);
+    const maxOk = isMaxHeap1Based(arr);
+    const allOptions = [
+      'Min-Heap',
+      'Max-Heap',
+      'Beide (Min- und Max-Heap)',
+      'Kein Heap'
+    ];
+    const correct = minOk && maxOk
+      ? 'Beide (Min- und Max-Heap)'
+      : minOk
+        ? 'Min-Heap'
+        : maxOk
+          ? 'Max-Heap'
+          : 'Kein Heap';
+
+    const distractors = allOptions.filter((opt) => opt !== correct);
+    const why = minOk && maxOk
+      ? 'Alle Einträge sind identisch, sodass für jeden Elternknoten k gleichzeitig A[k] <= A[2k], A[2k+1] und A[k] >= A[2k], A[2k+1] gilt.'
+      : minOk
+        ? 'Für jeden Elternknoten k = 1..floor(N/2) gilt A[k] <= A[2k] und A[k] <= A[2k+1] (Minimum steht an A[1]).'
+        : maxOk
+          ? 'Für jeden Elternknoten k = 1..floor(N/2) gilt A[k] >= A[2k] und A[k] >= A[2k+1] (Maximum steht an A[1]).'
+          : 'Mindestens eine Eltern-Kind-Beziehung verletzt A[k] <= Kind (kein Min-Heap) und mindestens eine verletzt A[k] >= Kind (kein Max-Heap).';
+
+    return buildMcQuestion(
+      {
+        id: nextId('quicksort', 'hs_prop'),
+        categoryId: 'quicksort',
+        moduleId: 'm3',
+        topicId: TOPIC_MAP.heapsort,
+        title: 'Heap-Eigenschaft (Kap. 7.3): 1-indiziertes Feld klassifizieren',
+        prompt: `Prüfe das 1-indizierte Feld A[1..${arr.length}] (Kinder von Knoten k liegen an 2k und 2k+1). Welche Heap-Eigenschaft erfüllt A?`,
+        code: `Index: ${arr.map((_, i) => String(i + 1).padStart(2, ' ')).join(' ')}\nA    : ${arr.map((v) => String(v).padStart(2, ' ')).join(' ')}`,
+        explanation: `${why} Korrekte Einordnung: ${correct}.`,
+        scriptRef: 'Skript Kap. 7.3 · S. 215–220',
+        points: 4,
+        labPreset: { lab: 'heapsort', data: { array: arr } }
+      },
+      correct,
+      distractors,
+      rng
+    );
+  }
+
+  function genInsertionSortStep(rng) {
+    const usePreset = rng() < 0.25;
+    const arr = usePreset
+      ? [36, 31, 5, 92, 6, 85]
+      : uniqueInts(rng, 6, 5, 95);
+    const passCount = usePreset ? 4 : randInt(rng, 2, 4);
+
+    const work = arr.slice();
+    const traceLines = [`Start: [${work.join(', ')}]`];
+    for (let i = 1; i <= passCount; i++) {
+      const key = work[i];
+      let j = i - 1;
+      while (j >= 0 && work[j] > key) {
+        work[j + 1] = work[j];
+        j--;
+      }
+      work[j + 1] = key;
+      traceLines.push(`Schritt ${i} (füge ${key} ein): [${work.join(', ')}]`);
+    }
+
+    const expectedStr = work.join(', ');
+    return {
+      id: nextId('quicksort', 'ins_sort'),
+      categoryId: 'quicksort',
+      moduleId: 'm3',
+      topicId: TOPIC_MAP.complexity_sort,
+      title: `Insertion Sort (Kap. 7.1): Feld nach ${passCount} Schritten`,
+      type: 'text',
+      prompt: `Auf das Feld A wird aufsteigendes Insertion Sort angewendet (äußere Schleife i = 1..${passCount} fügt jeweils A[i] in den sortierten linken Bereich ein). Wie lautet das gesamte Feld direkt nach dem ${passCount}. Schritt?`,
+      code: `A = [${arr.join(', ')}]\nGesucht: Zustand nach Schritt ${passCount} (d. h. i = 1..${passCount} abgeschlossen)`,
+      options: null,
+      placeholder: 'Werte mit Komma oder Leerzeichen',
+      expected: expectedStr,
+      expectedIndex: null,
+      acceptedFormats: [work.join(' ')],
+      explanation: `Insertion-Sort-Spur:\n${traceLines.join('\n')}\nFeld nach Schritt ${passCount}: [${expectedStr}].`,
+      scriptRef: 'Skript Kap. 7.1 · S. 193–198',
+      points: 2,
+      labPreset: null
+    };
+  }
+
   function generateQuicksortCategory(rng, forcedSub) {
     const fns = [
       genQuicksortPartitionK,
       genQuicksortArrayAfterFirst,
       genQuicksortVsLomutoMc,
       genHeapsortBuildHeap,
-      genHeapsortOrderAndExtract
+      genHeapsortOrderAndExtract,
+      genHeapPropertyClassifier,
+      genInsertionSortStep
     ];
     if (forcedSub === 'qs') return pick(rng, fns.slice(0, 3))(rng);
-    if (forcedSub === 'hs') return pick(rng, fns.slice(3, 5))(rng);
+    if (forcedSub === 'hs') return pick(rng, fns.slice(3, 6))(rng);
     return pick(rng, fns)(rng);
   }
 
@@ -467,7 +600,7 @@
       prompt: `Gegeben ist das sortierte 0-indizierte Feld A (Länge ${arr.length}). Wie viele Schleifendurchläufe (= Vergleiche zaehler) führt binaersuch aus KGÜ 6.P.c (k = (l + r) / 2 ganzzahlig) für gesucht = ${key} aus?`,
       code: `Index: ${arr.map((_, i) => String(i).padStart(2, ' ')).join(' ')}\nA    : ${arr.map((v) => String(v).padStart(2, ' ')).join(' ')}\ngesucht = ${key}`,
       options: null,
-      placeholder: 'z. B. 4',
+      placeholder: 'Ganze Zahl eingeben',
       expected: String(res.comparisons),
       expectedIndex: null,
       acceptedFormats: [],
@@ -506,7 +639,7 @@
       prompt: `Gib die exakte Folge der geprüften Mitten-Indizes k = (l + r) / 2 bei der binären Suche nach gesucht = ${key} in A (0-indiziert, Länge ${arr.length}) an.`,
       code: `Index: ${arr.map((_, i) => String(i).padStart(2, ' ')).join(' ')}\nA    : ${arr.map((v) => String(v).padStart(2, ' ')).join(' ')}\ngesucht = ${key}`,
       options: null,
-      placeholder: 'z. B. 5, 8, 9',
+      placeholder: 'Werte mit Komma oder Leerzeichen',
       expected: expectedStr,
       expectedIndex: null,
       acceptedFormats: [ks.join(' ')],
@@ -525,9 +658,7 @@
     const base = askCalls ? pick(rng, [2, 3, 5]) : pick(rng, [2, 3]);
     const exp = askCalls ? randInt(rng, 7, 19) : (base === 2 ? randInt(rng, 6, 11) : randInt(rng, 4, 7));
     const res = ALGOS.fastpowTrace(base, exp);
-    const codeSnippet = Array.isArray(res.codeLines) && res.codeLines.length
-      ? res.codeLines.join('\n')
-      : `long fastpow(long b, int e) {\n  if (e == 0) return 1;\n  if (e == 1) return b;\n  if (e % 2 == 0) { long t = fastpow(b, e / 2); return t * t; }\n  return b * fastpow(b, e - 1);\n}`;
+    const codeSnippet = res.codeLines.join('\n');
 
     if (askCalls) {
       const calls = typeof res.callCount === 'number' ? res.callCount : res.steps.length;
@@ -541,7 +672,7 @@
         prompt: `Betrachte die gezeigte rekursive Implementierung von fastpow nach Skript S. 178 / KGÜ 6.N.d. Wie viele Aufrufe von fastpow werden für fastpow(${base}, ${exp}) insgesamt (inklusive des Initialaufrufs) ausgeführt?`,
         code: codeSnippet,
         options: null,
-        placeholder: 'z. B. 6',
+        placeholder: 'Ganze Zahl eingeben',
         expected: String(calls),
         expectedIndex: null,
         acceptedFormats: [],
@@ -562,7 +693,7 @@
       prompt: `Welchen ganzzahligen Wert liefert fastpow(${base}, ${exp}) (Exponentiation by Squaring, Skript S. 178)?`,
       code: `fastpow(${base}, ${exp})`,
       options: null,
-      placeholder: 'z. B. 1024',
+      placeholder: 'Ganze Zahl eingeben',
       expected: String(res.value),
       expectedIndex: null,
       acceptedFormats: [],
@@ -634,7 +765,7 @@
         prompt: `Gegeben ist ein int-Feld auf einem System mit sizeof(int) == 4. Welchen Wert liefert die Zeigerdifferenz (q - p)?`,
         code: `int arr[5] = {${vals.join(', ')}};\nint *p = &arr[${idxA}];\nint *q = &arr[${idxB}];\nptrdiff_t d = q - p;`,
         options: null,
-        placeholder: 'z. B. 3',
+        placeholder: 'Ganze Zahl eingeben',
         expected: String(diff),
         expectedIndex: null,
         acceptedFormats: [],
@@ -656,7 +787,7 @@
       prompt: `Welchen Wert hat die Variable x nach Ausführung des folgenden C-Codeausschnitts?`,
       code: `int arr[5] = {${vals.join(', ')}};\nint *p = arr + ${startOff};\nint x = *(p + ${step});`,
       options: null,
-      placeholder: 'z. B. 27',
+      placeholder: 'Ganze Zahl eingeben',
       expected: String(ans),
       expectedIndex: null,
       acceptedFormats: [],
@@ -795,7 +926,7 @@
         prompt: 'Welchen Wert hat a in main() direkt nach dem Aufruf swap_bad(a, b)?',
         code: `void swap_bad(int x, int y) {\n    int tmp = x; x = y; y = tmp;\n}\nint main() {\n    int a = ${a0}, b = ${b0};\n    swap_bad(a, b);\n    /* Wert von a? */\n}`,
         options: null,
-        placeholder: `z. B. ${a0}`,
+        placeholder: 'Ganze Zahl eingeben',
         expected: String(a0),
         expectedIndex: null,
         acceptedFormats: [],
@@ -822,7 +953,7 @@
       prompt: 'Welchen Wert hat die Variable a in main() am Ende des Codeausschnitts?',
       code,
       options: null,
-      placeholder: 'z. B. 12',
+      placeholder: 'Ganze Zahl eingeben',
       expected: String(expected),
       expectedIndex: null,
       acceptedFormats: [],
@@ -932,7 +1063,7 @@
       prompt: `Welchen Dezimalwert repräsentiert das 8-Bit-Muster ${grouped}₂ (Hex: ${info.hex}) im 2er-Komplement (signed char)?`,
       code: `Bitmuster (8 Bit): ${grouped}  (= ${info.hex}, unsigned = ${info.unsigned})`,
       options: null,
-      placeholder: 'z. B. -42',
+      placeholder: 'Zahl eingeben (ggf. mit Minus)',
       expected: String(info.signed),
       expectedIndex: null,
       acceptedFormats: [],
@@ -965,7 +1096,7 @@
         prompt: `Eine 8-Bit-Variable signed char x hat den Wert ${val} (Bitmuster ${binGrouped}₂). Welchen Dezimalwert ergibt der arithmetische Rechtsshift (signed char)(x >> ${shift})?`,
         code: `signed char x = ${val};   // ${binGrouped}_2 (${info.hex})\nsigned char y = x >> ${shift};`,
         options: null,
-        placeholder: 'z. B. -16',
+        placeholder: 'Zahl eingeben (ggf. mit Minus)',
         expected: String(arithVal),
         expectedIndex: null,
         acceptedFormats: [],
@@ -986,7 +1117,7 @@
       prompt: `Eine 8-Bit-Variable unsigned char u hat dasselbe Bitmuster wie signed char ${val}, also ${binGrouped}₂ (= ${info.unsigned}). Welchen Dezimalwert ergibt der logische Rechtsshift u >> ${shift}?`,
       code: `unsigned char u = ${info.unsigned}; // ${binGrouped}_2 (${info.hex})\nunsigned char y = u >> ${shift};`,
       options: null,
-      placeholder: 'z. B. 48',
+      placeholder: 'Ganze Zahl eingeben',
       expected: String(logicVal),
       expectedIndex: null,
       acceptedFormats: [],
@@ -1014,10 +1145,10 @@
       topicId: TOPIC_MAP.bits_ops,
       title: `8-Bit ${opName} in Hexadezimal`,
       type: 'text',
-      prompt: `Berechne das Ergebnis der 8-Bit-Operation ${info.hex} ${op} ${info.operandB.hex} und gib es als Hexadezimalzahl an (z. B. 0x0F oder 0F).`,
+      prompt: `Berechne das Ergebnis der 8-Bit-Operation ${info.hex} ${op} ${info.operandB.hex} und gib es als Hexadezimalzahl an (Format: 0x__ oder zwei Hex-Ziffern).`,
       code: `BYTE a = ${info.hex}; // ${formatBin8Grouped(valA)}\nBYTE b = ${info.operandB.hex}; // ${formatBin8Grouped(valB)}\nBYTE r = a ${op} b;`,
       options: null,
-      placeholder: 'z. B. 0x05',
+      placeholder: 'Hex-Wert (Format: 0x__)',
       expected: expectedHex,
       expectedIndex: null,
       acceptedFormats: [expectedHex.slice(2), info.bitwise.bin],
@@ -1136,7 +1267,7 @@
         prompt: 'Welchen Wert erhält die Variable res nach der reinen Textersetzung durch den C-Präprozessor?',
         code: `#define MUL(x, y) x * y\n\nint res = MUL(${a} + ${b}, ${c} + ${d});`,
         options: null,
-        placeholder: `z. B. ${result}`,
+        placeholder: 'Ganze Zahl eingeben',
         expected: String(result),
         expectedIndex: null,
         acceptedFormats: [],
@@ -1162,7 +1293,7 @@
         prompt: 'Welchen Wert erhält res nach Expansion des Makros DOUBLE(x)?',
         code: `#define DOUBLE(x) x + x\n\nint res = ${m} * DOUBLE(${k});`,
         options: null,
-        placeholder: `z. B. ${result}`,
+        placeholder: 'Ganze Zahl eingeben',
         expected: String(result),
         expectedIndex: null,
         acceptedFormats: [],
@@ -1184,7 +1315,7 @@
       prompt: 'Achte genau auf die Bedingung im if! Welchen Wert hat out am Ende?',
       code: `int a = 0, b = ${v}, out = 1;\nif (a = b) {\n    out = a + 10;\n}`,
       options: null,
-      placeholder: `z. B. ${v + 10}`,
+      placeholder: 'Ganze Zahl eingeben',
       expected: String(v + 10),
       expectedIndex: null,
       acceptedFormats: [],
@@ -1258,7 +1389,7 @@
         prompt: 'Bestimme die engste asymptotische Aufwandsabschätzung in O-Notation für die gegebene Laufzeitfunktion T(n).',
         code: t.expr,
         options: null,
-        placeholder: 'z. B. O(n^2) oder O(n log n)',
+        placeholder: 'O-Notation, z. B. O(...)',
         expected: t.expected,
         expectedIndex: null,
         acceptedFormats: [],
@@ -1306,7 +1437,7 @@
         prompt: `Für den Nachweis f(n) ∈ O(n²) wird n₀ = 1 gewählt. Welcher kleinste ganzzahlige Faktor c erfüllt f(n) ≤ c · n² für ALLE n ≥ 1?`,
         code: `f(n) = ${a}n² + ${b}n + ${d},   g(n) = n²,   n₀ = 1`,
         options: null,
-        placeholder: `z. B. ${minC}`,
+        placeholder: 'Ganze Zahl eingeben',
         expected: String(minC),
         expectedIndex: null,
         acceptedFormats: [],
@@ -1328,7 +1459,7 @@
       prompt: `Für f(n) = n² + ${k}n und g(n) = n² wird c = 2 fest vorgegeben. Welches kleinste ganzzahlige n₀ ≥ 1 erfüllt f(n) ≤ 2 · n² für alle n ≥ n₀?`,
       code: `n² + ${k}n ≤ 2 · n²   für alle n ≥ n₀`,
       options: null,
-      placeholder: `z. B. ${k}`,
+      placeholder: 'Ganze Zahl eingeben',
       expected: String(k),
       expectedIndex: null,
       acceptedFormats: [],
@@ -1513,7 +1644,7 @@
       prompt: `Die Schlüssel [${keys.join(', ')}] werden in dieser Reihenfolge in einen zunächst leeren ${treeKind} eingefügt. Gib die ${orderLabel}-Ausgabe des resultierenden Baums an.`,
       code: `Einfügereihenfolge: ${keys.join(', ')}\nBaumtyp: ${treeKind}`,
       options: null,
-      placeholder: 'z. B. 40, 20, 10, ...',
+      placeholder: 'Knotenfolge mit Komma oder Leerzeichen',
       expected: expectedStr,
       expectedIndex: null,
       acceptedFormats: [seq.join(' ')],
@@ -1535,9 +1666,10 @@
         ? ALGOS.bstAvlTrace(months, { avl: true, mode: 'script_months' })
         : ALGOS.bstAvlTrace(months, { avl: false, mode: 'incremental' });
       const nodes = collectTreeNodes(trace.finalTree, []);
+      const unb = nodes.filter((n) => Math.abs(n.bf) >= 2);
       const targetNode = askBalanced
         ? trace.finalTree
-        : pick(rng, nodes.filter((n) => Math.abs(n.bf) >= 2) || [trace.finalTree]);
+        : pick(rng, unb.length ? unb : [trace.finalTree]);
       const askHeight = askBalanced || rng() < 0.4;
       const expected = askHeight ? targetNode.h : targetNode.bf;
 
@@ -1553,7 +1685,7 @@
           : `Im unausgeglichenen BST-Monatsbaum aus Skript Kap. 9.4 (S. 356, lexikographische Ordnung, Einfügereihenfolge JAN..DEZ, Konvention: Blatt h = 1, bf = h_links − h_rechts): Welchen ${askHeight ? 'Höhenwert h' : 'Balancefaktor bf = h_links − h_rechts'} hat der Knoten "${targetNode.key}"?`,
         code: `Schlüssel: JAN, FEB, MAR, APR, MAI, JUN, JUL, AUG, SEP, OKT, NOV, DEZ\nKonvention Skript Kap. 9.4: h(Blatt) = 1, h(leer) = 0, bf = h_L - h_R`,
         options: null,
-        placeholder: askHeight ? 'z. B. 4' : 'z. B. -2 oder 3',
+        placeholder: askHeight ? 'Ganze Zahl eingeben' : 'Zahl eingeben (ggf. mit Minus)',
         expected: String(expected),
         expectedIndex: null,
         acceptedFormats: [],
@@ -1582,7 +1714,7 @@
       prompt: `Die Schlüssel [${keys.join(', ')}] werden nacheinander in einen reinen BST (ohne Rotation) eingefügt. Berechne gemäß Skript Kap. 9.4 (Blatt h = 1, leer h = 0, bf = h_links − h_rechts) ${askBf ? `den Balancefaktor bf` : `die Höhe h`} der Wurzel ${root.key}.`,
       code: `Einfügereihenfolge: ${keys.join(', ')}\nWurzel: ${root.key}\nKonvention: h(Blatt) = 1, bf = h_links - h_rechts`,
       options: null,
-      placeholder: askBf ? 'z. B. -1 oder 2' : 'z. B. 4',
+      placeholder: askBf ? 'Zahl eingeben (ggf. mit Minus)' : 'Ganze Zahl eingeben',
       expected: String(expected),
       expectedIndex: null,
       acceptedFormats: [],
@@ -1660,7 +1792,7 @@
         prompt: `Ein Ringpuffer nach Skript Kap. 8.3 (S. 259) nutzt ein Array der Größe MAX = ${maxSize} mit Initialzustand first = 0 und last = 1 (ein Feld bleibt als Unterscheidung zwischen leer und voll frei). Wie viele Elemente können maximal gleichzeitig gespeichert werden?`,
         code: `#define MAX ${maxSize}\nint buf[MAX];\nint first = 0, last = 1;`,
         options: null,
-        placeholder: `z. B. ${maxSize - 1}`,
+        placeholder: 'Ganze Zahl eingeben',
         expected: String(maxSize - 1),
         expectedIndex: null,
         acceptedFormats: [],
@@ -1709,7 +1841,7 @@
       prompt: `Gegeben ist ein leerer Ringpuffer nach Skript Kap. 8.3 (S. 259) mit MAX = ${maxSize}, Startwerten first = 0 und last = 1 (Put schreibt auf buf[last] und setzt last = (last + 1) % MAX; Get setzt first = (first + 1) % MAX und liest buf[first]). Welchen Index hat ${askLast ? 'last' : 'first'} nach der Operationsfolge?`,
       code: `MAX = ${maxSize}, initial: first = 0, last = 1\nFolge: ${opsText}`,
       options: null,
-      placeholder: 'z. B. 2',
+      placeholder: 'Ganze Zahl eingeben',
       expected: String(expectedIdx),
       expectedIndex: null,
       acceptedFormats: [],
@@ -1755,7 +1887,7 @@
         prompt: 'Auf einem zunächst leeren Stack (LIFO – Last In, First Out) wird die folgende Sequenz ausgeführt. Gib die exakte Reihenfolge der von pop() zurückgelieferten Werte an.',
         code: ops.join(' → '),
         options: null,
-        placeholder: 'z. B. 8, 15, 22, 11',
+        placeholder: 'Werte mit Komma oder Leerzeichen',
         expected: expectedStr,
         expectedIndex: null,
         acceptedFormats: [popped.join(' ')],
@@ -1790,13 +1922,45 @@
     );
   }
 
+  function genBstLeafCount(rng) {
+    const ALGOS = getAlgos();
+    const usePreset = rng() < 0.25;
+    const keys = usePreset
+      ? [34, 51, 75, 27, 0, 94, 69, 76, 42, 37]
+      : uniqueInts(rng, randInt(rng, 7, 9), 5, 95);
+    const trace = ALGOS.bstAvlTrace(keys, { avl: false, mode: 'incremental' });
+    const nodes = collectTreeNodes(trace.finalTree, []);
+    const leaves = nodes.filter((n) => !n.left && !n.right).map((n) => n.key);
+
+    return {
+      id: nextId('trees_linear', 'bst_leaves'),
+      categoryId: 'trees_linear',
+      moduleId: 'm4',
+      topicId: TOPIC_MAP.trees_bst,
+      title: 'Binärer Suchbaum (Kap. 9.3): Anzahl der Blätter',
+      type: 'number',
+      prompt: `Die Schlüssel [${keys.join(', ')}] werden in genau dieser Reihenfolge in einen zunächst leeren Binären Suchbaum (BST, ohne Ausgleich) eingefügt. Wie viele Blätter (Knoten ohne Kinder) besitzt der entstandene Baum?`,
+      code: `Einfügereihenfolge: ${keys.join(', ')}\nBaumtyp: Binärer Suchbaum (BST, kein AVL-Ausgleich)`,
+      options: null,
+      placeholder: 'Ganze Zahl eingeben',
+      expected: String(leaves.length),
+      expectedIndex: null,
+      acceptedFormats: [],
+      explanation: `Nach schrittweisem Einfügen in den BST besitzen genau ${leaves.length} Knoten weder ein linkes noch ein rechtes Kind (Blätter: ${leaves.join(', ')}).`,
+      scriptRef: 'Skript Kap. 9.3 · S. 269–277',
+      points: 3,
+      labPreset: { lab: 'avl', data: { keys, avl: false, mode: 'incremental' } }
+    };
+  }
+
   function generateTreesLinearCategory(rng) {
     return pick(rng, [
       genTreeTraversal,
       genAvlHeightAndBf,
       genAvlRotationMc,
       genRingbufferQuestion,
-      genStackQueueLinkedList
+      genStackQueueLinkedList,
+      genBstLeafCount
     ])(rng);
   }
 
@@ -1884,7 +2048,7 @@
       prompt: `Berechne mit dem Algorithmus von Dijkstra (Skript Kap. 10.2: BLUE/GREEN/ORANGE) die kürzeste Pfadlänge von Startknoten ${startNode} zu Knoten ${target} im folgenden ungerichteten gewichteten Graphen.`,
       code: `Knoten: ${graph.nodes.map((n) => n.id).join(', ')}\nKanten (ungerichtet):\n${formatGraphEdges(graph)}`,
       options: null,
-      placeholder: 'z. B. 11',
+      placeholder: 'Ganze Zahl eingeben',
       expected: String(expectedDist),
       expectedIndex: null,
       acceptedFormats: [],
@@ -1967,7 +2131,7 @@
       prompt: `Berechne mit dem Algorithmus von Kruskal (Skript Kap. 10.5) das Gesamtgewicht eines Minimalen Spannbaums (MST) für den gegebenen zusammenhängenden, ungerichteten Graphen mit ${graph.nodes.length} Knoten.`,
       code: `Knoten (${graph.nodes.length}): ${graph.nodes.map((n) => n.id).join(', ')}\nKanten:\n${formatGraphEdges(graph)}`,
       options: null,
-      placeholder: 'z. B. 17',
+      placeholder: 'Ganze Zahl eingeben',
       expected: String(totalWeight),
       expectedIndex: null,
       acceptedFormats: [],
@@ -1999,7 +2163,7 @@
       prompt: `Bestimme die Besuchsreihenfolge der ${algoName} ab Startknoten ${startNode} (Nachbarn in alphabetischer Reihenfolge, bei DFS kleinster Nachbar zuerst oben auf dem Stack).`,
       code: `Startknoten: ${startNode}\nKanten (ungerichtet):\n${graph.edges.map((e) => `${e.u} -- ${e.v}`).join('\n')}`,
       options: null,
-      placeholder: 'z. B. A, B, C, D, E, F, G',
+      placeholder: 'Knotenfolge mit Komma oder Leerzeichen',
       expected: expectedStr,
       expectedIndex: null,
       acceptedFormats: [order.join(' '), order.join('')],
@@ -2076,12 +2240,168 @@
     );
   }
 
-  function generateGraphsDesignCategory(rng) {
+  function genAdjacencyMatrix(rng) {
+    const directed = rng() < 0.5;
+    const n = 4;
+    const mat = Array.from({ length: n }, () => Array(n).fill(0));
+    const edgeList = [];
+
+    if (directed) {
+      const allPairs = [];
+      for (let u = 0; u < n; u++) {
+        for (let v = 0; v < n; v++) {
+          if (u !== v) allPairs.push([u, v]);
+        }
+      }
+      const chosen = shuffle(rng, allPairs).slice(0, randInt(rng, 5, 6));
+      chosen.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      chosen.forEach(([u, v]) => {
+        mat[u][v] = 1;
+        edgeList.push(`${u} -> ${v}`);
+      });
+    } else {
+      const allPairs = [];
+      for (let u = 0; u < n; u++) {
+        for (let v = u + 1; v < n; v++) {
+          allPairs.push([u, v]);
+        }
+      }
+      const chosen = shuffle(rng, allPairs).slice(0, randInt(rng, 3, 5));
+      chosen.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      chosen.forEach(([u, v]) => {
+        mat[u][v] = 1;
+        mat[v][u] = 1;
+        edgeList.push(`${u} -- ${v}`);
+      });
+    }
+
+    const rowIdx = randInt(rng, 0, n - 1);
+    const askRow = rng() < 0.6;
+    const row = mat[rowIdx];
+
+    if (askRow) {
+      const expectedStr = row.join(', ');
+      return {
+        id: nextId('graphs_design', 'adj_matrix_row'),
+        categoryId: 'graphs_design',
+        moduleId: 'm4',
+        topicId: TOPIC_MAP.graphs_repr,
+        title: `Adjazenzmatrix (Kap. 10.3): Zeile ${rowIdx} bestimmen`,
+        type: 'text',
+        prompt: `Gegeben ist ein ${directed ? 'gerichteter' : 'ungerichteter'}, ungewichteter Graph mit Knotenmenge V = {0, 1, 2, 3}. Wie lautet Zeile ${rowIdx} (Spalten 0 bis 3) der zugehörigen 4×4-Adjazenzmatrix A (1 = Kante vorhanden, 0 = keine Kante)?`,
+        code: `Knoten: 0, 1, 2, 3 (${directed ? 'gerichtet: A[u][v] = 1 für u -> v' : 'ungerichtet: symmetrisch, A[u][v] = A[v][u] = 1'})\nKanten:\n${edgeList.join('\n')}`,
+        options: null,
+        placeholder: 'Werte mit Komma oder Leerzeichen',
+        expected: expectedStr,
+        expectedIndex: null,
+        acceptedFormats: [row.join(' '), row.join('')],
+        explanation: `In Zeile ${rowIdx} der Adjazenzmatrix steht an Spalte v genau dann eine 1, wenn eine Kante von ${rowIdx} nach v existiert${directed ? '' : ' (ungerichtet: beide Richtungen zählen)'}.\nZeile ${rowIdx}: [${expectedStr}].`,
+        scriptRef: 'Skript Kap. 10.1 & 10.3 · S. 278–283, 295–300',
+        points: 2,
+        labPreset: null
+      };
+    }
+
+    const onesTotal = mat.reduce((acc, r) => acc + r.reduce((s, v) => s + v, 0), 0);
+    return {
+      id: nextId('graphs_design', 'adj_matrix_ones'),
+      categoryId: 'graphs_design',
+      moduleId: 'm4',
+      topicId: TOPIC_MAP.graphs_repr,
+      title: 'Adjazenzmatrix (Kap. 10.3): Anzahl der 1-Einträge',
+      type: 'number',
+      prompt: `Ein ${directed ? 'gerichteter' : 'ungerichteter'}, ungewichteter Graph ohne Schlingen besitzt |V| = ${n} Knoten und |E| = ${edgeList.length} Kanten. Wie viele Einträge der gesamten 4×4-Adjazenzmatrix haben den Wert 1?`,
+      code: `Graph: ${directed ? 'gerichtet' : 'ungerichtet'}, |V| = ${n}, |E| = ${edgeList.length}\nKanten:\n${edgeList.join('\n')}`,
+      options: null,
+      placeholder: 'Ganze Zahl eingeben',
+      expected: String(onesTotal),
+      expectedIndex: null,
+      acceptedFormats: [],
+      explanation: directed
+        ? `In einem gerichteten Graphen entspricht jede Kante u -> v genau einem 1-Eintrag A[u][v] → insgesamt |E| = ${onesTotal} Einsen.`
+        : `In einem ungerichteten Graphen (ohne Schlingen) ist die Adjazenzmatrix symmetrisch: jede Kante u -- v erzeugt zwei Einträge A[u][v] = A[v][u] = 1 → 2·|E| = ${onesTotal} Einsen.`,
+      scriptRef: 'Skript Kap. 10.1 & 10.3 · S. 278–283, 295–300',
+      points: 2,
+      labPreset: null
+    };
+  }
+
+  function genKruskalEdgeOrder(rng) {
+    const ALGOS = getAlgos();
+    // Always use distinct positive weights so Kruskal order is strictly unambiguous
+    let graph = buildPerturbedGraph(rng, false);
+    const weights = uniqueInts(rng, graph.edges.length, 1, 24);
+    graph.edges = graph.edges.map((e, idx) => ({ u: e.u, v: e.v, w: weights[idx] }));
+
+    const res = ALGOS.graphTrace('kruskal', graph, graph.nodes[0].id);
+    const finalStep = res.steps[res.steps.length - 1];
+    const accepted = (res.result && res.result.acceptedEdges) || finalStep.acceptedEdges || [];
+    const rejected = (res.result && res.result.rejectedEdges) || finalStep.rejectedEdges || [];
+
+    if (rejected.length >= 1 && rng() < 0.5) {
+      const firstRej = rejected[0];
+      const fmt = (e) => `${e.u}--${e.v} (${e.w})`;
+      const correct = fmt(firstRej);
+      const distractors = accepted
+        .slice(0, 5)
+        .map(fmt)
+        .filter((s) => s !== correct);
+
+      return buildMcQuestion(
+        {
+          id: nextId('graphs_design', 'kruskal_rej'),
+          categoryId: 'graphs_design',
+          moduleId: 'm4',
+          topicId: TOPIC_MAP.graphs_kruskal,
+          title: 'Kruskal MST (Kap. 10.5): Erste verworfene Zykluskante',
+          prompt: `Der Algorithmus von Kruskal prüft alle Kanten streng nach aufsteigendem Gewicht. Welche Kante wird als ERSTE wegen Zyklusbildung verworfen (abgelehnt)?`,
+          code: `Knoten (${graph.nodes.length}): ${graph.nodes.map((n) => n.id).join(', ')}\nKanten:\n${formatGraphEdges(graph)}`,
+          explanation: `Kruskal sortiert alle Kanten aufsteigend. Bevor ${correct} geprüft wird, verbinden die leichteren aufgenommenen Kanten die Endpunkte ${firstRej.u} und ${firstRej.v} bereits in derselben Komponente → ${correct} würde einen Zyklus schließen und wird als erste Kante abgelehnt.`,
+          scriptRef: 'Skript Kap. 10.5 · S. 311–316',
+          points: 5,
+          labPreset: { lab: 'graph', data: { algo: 'kruskal', startNode: graph.nodes[0].id, graph } }
+        },
+        correct,
+        distractors,
+        rng
+      );
+    }
+
+    const first4 = accepted.slice(0, 4);
+    const wList = first4.map((e) => e.w);
+    const expectedStr = wList.join(', ');
+    return {
+      id: nextId('graphs_design', 'kruskal_order'),
+      categoryId: 'graphs_design',
+      moduleId: 'm4',
+      topicId: TOPIC_MAP.graphs_kruskal,
+      title: 'Kruskal MST (Kap. 10.5): Reihenfolge der ersten 4 MST-Kanten',
+      type: 'text',
+      prompt: `Führe den Algorithmus von Kruskal (Skript Kap. 10.5) auf dem Graphen aus. Gib die Gewichte der ersten 4 in den Minimalen Spannbaum aufgenommenen (kreisfreien) Kanten in exakter Aufnahme-Reihenfolge an.`,
+      code: `Knoten (${graph.nodes.length}): ${graph.nodes.map((n) => n.id).join(', ')}\nKanten:\n${formatGraphEdges(graph)}`,
+      options: null,
+      placeholder: 'Werte mit Komma oder Leerzeichen',
+      expected: expectedStr,
+      expectedIndex: null,
+      acceptedFormats: [wList.join(' ')],
+      explanation: `Kruskal nimmt kreisfreie Kanten streng aufsteigend nach Gewicht auf:\n${first4.map((e, i) => `${i + 1}. ${e.u}--${e.v} (Gewicht ${e.w})`).join('\n')}${rejected.length ? `\nHinweis: Verworfene Zykluskanten werden übersprungen (z. B. ${rejected[0].u}--${rejected[0].v} mit ${rejected[0].w}).` : ''}`,
+      scriptRef: 'Skript Kap. 10.5 · S. 311–316',
+      points: 5,
+      labPreset: { lab: 'graph', data: { algo: 'kruskal', startNode: graph.nodes[0].id, graph } }
+    };
+  }
+
+  function generateGraphsDesignCategory(rng, forcedSub) {
+    if (forcedSub === 'heavy') {
+      return pick(rng, [genDijkstraDistance, genKruskalWeight, genKruskalEdgeOrder])(rng);
+    }
     return pick(rng, [
       genDijkstraDistance,
       genDijkstraConceptMc,
       genKruskalWeight,
+      genKruskalEdgeOrder,
       genGraphTraversalOrder,
+      genAdjacencyMatrix,
       genAlgoDesignMc
     ])(rng);
   }
@@ -2106,7 +2426,7 @@
         prompt: 'Welche exakte Ausgabe schreibt das folgende C++-Programm auf stdout?',
         code: `#include <iostream>\n#include <vector>\nusing namespace std;\n\nint main() {\n    vector<int> v = {${triple.join(', ')}};\n    for (auto elm : v)  elm += 10;\n    for (auto& elm : v) elm *= ${mult};\n    for (size_t i = 0; i < v.size(); ++i)\n        cout << (i ? " " : "") << v[i];\n}`,
         options: null,
-        placeholder: 'z. B. 2 4 6',
+        placeholder: 'Ausgabe mit Leerzeichen trennen',
         expected: out,
         expectedIndex: null,
         acceptedFormats: [triple.map((v) => v * mult).join(', ')],
@@ -2132,7 +2452,7 @@
         prompt: 'Welche Ausgabe erzeugt das folgende C++-Programm auf stdout?',
         code: `#include <iostream>\nusing namespace std;\n\nclass myInt {\n    int val;\npublic:\n    myInt(int v) : val(v) {}\n    myInt operator+(const myInt& rhs) const {\n        return myInt(val + rhs.val + ${bonus});\n    }\n    int get() const { return val; }\n};\n\nint main() {\n    myInt a(${x}), b(${y}), c(${z});\n    myInt d = a + b + c;\n    cout << d.get();\n}`,
         options: null,
-        placeholder: `z. B. ${out}`,
+        placeholder: 'Ganze Zahl eingeben',
         expected: String(out),
         expectedIndex: null,
         acceptedFormats: [],
@@ -2159,7 +2479,7 @@
         prompt: 'Welchen Wert gibt das Programm (angelehnt an KGÜ 4.P.b) auf stdout aus?',
         code: `#include <iostream>\nusing namespace std;\n\nint i = ${init};\nvoid f1()       { i += ${d1}; }\nvoid f2()       { int i = 2; i += 10; }\nvoid f3(int i)  { i += 30; }\nvoid f4(int* p) { *p += ${d4}; }\nvoid f5(int& r) { r *= 2; }\n\nint main() {\n    f1(); f2(); f3(i); f4(&i); f5(i);\n    cout << i;\n}`,
         options: null,
-        placeholder: `z. B. ${finalVal}`,
+        placeholder: 'Ganze Zahl eingeben',
         expected: String(finalVal),
         expectedIndex: null,
         acceptedFormats: [],
@@ -2186,7 +2506,7 @@
         prompt: 'Welche zwei Zahlen (durch Leerzeichen getrennt) gibt dieses C++-Programm aus?',
         code: `#include <iostream>\nusing namespace std;\n\nint main() {\n    int x = ${x0};\n    auto byVal = [x](int a)  { return a + x; };\n    auto byRef = [&x](int a) { return a + x; };\n    x = ${x1};\n    cout << byVal(${arg}) << " " << byRef(${arg});\n}`,
         options: null,
-        placeholder: 'z. B. 15 30',
+        placeholder: 'Ausgabe mit Leerzeichen trennen',
         expected: out,
         expectedIndex: null,
         acceptedFormats: [`${arg + x0}, ${arg + x1}`],
@@ -2215,7 +2535,7 @@
         prompt: 'Welche Ausgabe erzeugt das Programm über den Basisklassenzeiger `Base* p`?',
         code: `#include <iostream>\nusing namespace std;\n\nstruct Base {\n    int f() { return ${bf}; }\n    virtual int g() { return ${bg}; }\n};\nstruct Derived : Base {\n    int f() { return ${df}; }\n    int g() override { return ${dg}; }\n};\n\nint main() {\n    Derived d;\n    Base* p = &d;\n    cout << p->f() << " " << p->g();\n}`,
         options: null,
-        placeholder: 'z. B. 1 20',
+        placeholder: 'Ausgabe mit Leerzeichen trennen',
         expected: out,
         expectedIndex: null,
         acceptedFormats: [`${bf}, ${dg}`],
@@ -2240,7 +2560,7 @@
         prompt: 'Welche Zahl gibt das C-Programm auf stdout aus?',
         code: `#include <stdio.h>\n#define SQR(x) x*x\n\nint main() {\n    int a = ${a}, b = ${b};\n    printf("%d", SQR(a + b));\n}`,
         options: null,
-        placeholder: `z. B. ${out}`,
+        placeholder: 'Ganze Zahl eingeben',
         expected: String(out),
         expectedIndex: null,
         acceptedFormats: [],
@@ -2265,7 +2585,7 @@
         prompt: 'Welche drei Zahlen (durch Leerzeichen getrennt) gibt das C-Programm auf stdout aus?',
         code: `#include <stdio.h>\n\nint main() {\n    int arr[] = {${v0}, ${v1}, ${v2}};\n    int *p = arr;\n    int a = *p++;\n    int b = (*p)++;\n    printf("%d %d %d", a, b, arr[1]);\n}`,
         options: null,
-        placeholder: 'z. B. 10 20 21',
+        placeholder: 'Ausgabe mit Leerzeichen trennen',
         expected: out,
         expectedIndex: null,
         acceptedFormats: [`${v0}, ${v1}, ${v1 + 1}`],
@@ -2291,7 +2611,7 @@
         prompt: 'Welche zwei Zahlen gibt dieses C-Programm unter Berücksichtigung von Short-Circuit-Auswertung aus?',
         code: `#include <stdio.h>\n\nint main() {\n    int a = 0, b = ${b0}, c = 1;\n    if (a && ++b) c = 9;\n    if (c || ++b) c += ${inc};\n    printf("%d %d", b, c);\n}`,
         options: null,
-        placeholder: 'z. B. 5 3',
+        placeholder: 'Ausgabe mit Leerzeichen trennen',
         expected: out,
         expectedIndex: null,
         acceptedFormats: [`${b0}, ${1 + inc}`],
@@ -2318,7 +2638,7 @@
         prompt: 'Welche drei Referenzzähler gibt das folgende C++-Programm auf stdout aus?',
         code: `#include <iostream>\n#include <memory>\nusing namespace std;\n\nint main() {\n    auto p1 = make_shared<int>(42);\n    cout << p1.use_count() << " ";\n    {\n        auto p2 = p1;${extraLine}\n        weak_ptr<int> w = p1;\n        cout << p1.use_count() << " ";\n    }\n    cout << p1.use_count();\n}`,
         options: null,
-        placeholder: 'z. B. 1 2 1',
+        placeholder: 'Ausgabe mit Leerzeichen trennen',
         expected: out,
         expectedIndex: null,
         acceptedFormats: [`1, ${midCount}, 1`],
@@ -2349,7 +2669,7 @@
         prompt: 'Welche zwei Zahlen gibt das folgende C-Programm auf einem 8-Bit-2er-Komplement-System aus?',
         code: `#include <stdio.h>\n\nint main() {\n    signed char s = ${s0};\n    s = s + ${ds};\n    unsigned char u = ${u0};\n    u = u + ${du};\n    printf("%d %u", (int)s, (unsigned)u);\n}`,
         options: null,
-        placeholder: 'z. B. -121 4',
+        placeholder: 'Ausgabe mit Leerzeichen trennen',
         expected: out,
         expectedIndex: null,
         acceptedFormats: [`${sRes}, ${uRes}`],
@@ -2374,7 +2694,7 @@
         prompt: 'Welche Zahl gibt das C-Programm auf stdout aus?',
         code: `#include <stdio.h>\n\nint main() {\n    int x = ${x}, sum = 0;\n    switch (x) {\n        case 1: sum += 1;\n        case 2: sum += 10;\n        case 3: sum += 100; break;\n        default: sum += 1000;\n    }\n    printf("%d", sum);\n}`,
         options: null,
-        placeholder: `z. B. ${expected}`,
+        placeholder: 'Ganze Zahl eingeben',
         expected: String(expected),
         expectedIndex: null,
         acceptedFormats: [],
@@ -2399,7 +2719,7 @@
         prompt: 'Achte auf jedes Zeichen in der `for`-Zeile! Welche zwei Zahlen gibt das Programm aus?',
         code: `#include <stdio.h>\n\nint main() {\n    int i, sum = 0;\n    for (i = 1; i <= ${limit}; i++);\n        sum += i;\n    printf("%d %d", i, sum);\n}`,
         options: null,
-        placeholder: 'z. B. 5 5',
+        placeholder: 'Ausgabe mit Leerzeichen trennen',
         expected: out,
         expectedIndex: null,
         acceptedFormats: [`${limit + 1}, ${limit + 1}`],
@@ -2420,13 +2740,13 @@
         id: nextId('code_output', 'int_div'),
         categoryId: 'code_output',
         moduleId: 'm2',
-        topicId: TOPIC_MAP.bits_ops,
+        topicId: TOPIC_MAP.loops,
         title: 'stdout-Challenge: Integer-Division vs. Cast (KGÜ 2)',
         type: 'text',
         prompt: 'Welche exakte Ausgabe (inkl. einer Nachkommastelle) schreibt printf auf stdout?',
         code: `#include <stdio.h>\n\nint main() {\n    int a = ${a}, b = 2;\n    double d1 = a / b;\n    double d2 = (double)a / b;\n    printf("%.1f %.1f", d1, d2);\n}`,
         options: null,
-        placeholder: 'z. B. 3.0 3.5',
+        placeholder: 'Ausgabe mit Leerzeichen trennen',
         expected: out,
         expectedIndex: null,
         acceptedFormats: [`${d1}, ${d2}`],
@@ -2460,7 +2780,7 @@
         prompt: 'Welchen Wert gibt das folgende C-Programm auf stdout aus?',
         code: `#include <stdio.h>\n\nint main() {\n    int sum = 0;\n    for (int i = 0, j = ${startJ}; i < j; i++, j -= 2) {\n        if (i == 1) continue;\n        sum += i + j;\n    }\n    printf("%d", sum);\n}`,
         options: null,
-        placeholder: `z. B. ${sum}`,
+        placeholder: 'Ganze Zahl eingeben',
         expected: String(sum),
         expectedIndex: null,
         acceptedFormats: [],
@@ -2485,7 +2805,7 @@
         prompt: 'Welche exakte Zeichenfolge schreibt dieses C++-Programm (ohne Leerzeichen) auf stdout?',
         code: `#include <iostream>\nusing namespace std;\n\nstruct Box {\n    char id;\n    Box(char c) : id(c) { cout << '+' << id; }\n    ~Box() { cout << '-' << id; }\n};\n\nint main() {\n    Box a('${c1}');\n    {\n        Box b('${c2}');\n    }\n    Box c('${c3}');\n}`,
         options: null,
-        placeholder: `z. B. +${c1}+${c2}-${c2}...`,
+        placeholder: 'Zeichenfolge ohne Leerzeichen',
         expected: out,
         expectedIndex: null,
         acceptedFormats: [],
@@ -2505,6 +2825,340 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Category 9: Teil 2: C-Lückencode & Codescape — 8 exam-verified templates
+  // ---------------------------------------------------------------------------
+
+  const C_CODING_GENERATORS = [
+    // 1. maxProduct O(n^2) nested loop & output pointers
+    function genCCodeMaxProductO2(rng) {
+      const askLoopStart = rng() < 0.5;
+      if (askLoopStart) {
+        return {
+          id: nextId('c_coding', 'max_prod_loop'),
+          categoryId: 'c_coding',
+          moduleId: 'm2',
+          topicId: TOPIC_MAP.arrays_sizeof,
+          title: 'Teil 2 (C-Lückencode): maxProduct O(n²) — innere Schleife',
+          type: 'code',
+          codeCheck: true,
+          prompt: 'Die Funktion maxProduct bestimmt das größte Produkt zweier verschiedener Feldelemente (i != j) in O(n²) und speichert beide Zahlen über Zeiger. Ergänze den Initialisierungsausdruck der inneren for-Schleife (ohne Semikolon), sodass jedes ungeordnete Paar genau einmal geprüft wird.',
+          code: `#include <limits.h>\n\nvoid maxProduct(int feld[], int n, int *zahl1, int *zahl2) {\n    int maxProd = INT_MIN;\n    int i, j;\n    for (i = 0; i < n; i++) {\n        for (/* LÜCKE */; j < n; j++) {\n            int prod = feld[i] * feld[j];\n            if (prod > maxProd) {\n                maxProd = prod;\n                *zahl1 = feld[i];\n                *zahl2 = feld[j];\n            }\n        }\n    }\n}`,
+          options: null,
+          placeholder: 'C-Ausdruck / Codezeile eingeben',
+          expected: 'j = i + 1',
+          expectedIndex: null,
+          acceptedFormats: ['j = 1 + i', 'int j = i + 1', 'int j = 1 + i'],
+          explanation: 'Durch j = i + 1 wird weder ein Element mit sich selbst (j == i) multipliziert noch ein Paar doppelt geprüft. Startwert maxProd = INT_MIN stellt sicher, dass auch rein negative Produkte korrekt gefunden werden.',
+          scriptRef: 'Teil 2 Probeklausur · Kap. 5.1 & 6.1',
+          points: 7,
+          labPreset: null
+        };
+      }
+
+      return {
+        id: nextId('c_coding', 'max_prod_out'),
+        categoryId: 'c_coding',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.arrays_sizeof,
+        title: 'Teil 2 (C-Lückencode): maxProduct O(n²) — Ergebnis über Zeiger',
+        type: 'code',
+        codeCheck: true,
+        prompt: 'Ergänze die fehlende Zuweisung (mit Semikolon), die beide Faktoren feld[i] und feld[j] über die Ausgabeparameter zahl1 und zahl2 zurückgibt.',
+        code: `#include <limits.h>\n\nvoid maxProduct(int feld[], int n, int *zahl1, int *zahl2) {\n    int maxProd = INT_MIN;\n    for (int i = 0; i < n; i++) {\n        for (int j = i + 1; j < n; j++) {\n            int prod = feld[i] * feld[j];\n            if (prod > maxProd) {\n                maxProd = prod;\n                /* LÜCKE */\n            }\n        }\n    }\n}`,
+        options: null,
+        placeholder: 'C-Ausdruck / Codezeile eingeben',
+        expected: '*zahl1 = feld[i]; *zahl2 = feld[j];',
+        expectedIndex: null,
+        acceptedFormats: ['*zahl2 = feld[j]; *zahl1 = feld[i];'],
+        explanation: 'Da zahl1 und zahl2 Zeiger (int*) sind, müssen sie mit * dereferenziert werden, um die Variablen beim Aufrufer zu beschreiben: *zahl1 = feld[i]; *zahl2 = feld[j];.',
+        scriptRef: 'Teil 2 Probeklausur · Kap. 4.2 & 5.1',
+        points: 7,
+        labPreset: null
+      };
+    },
+
+    // 2. maxProductOpt O(n) single-pass (2 largest & 2 smallest)
+    function genCCodeMaxProductOpt(rng) {
+      return {
+        id: nextId('c_coding', 'max_prod_opt'),
+        categoryId: 'c_coding',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.complexity_o,
+        title: 'Teil 2 (C-Lückencode): maxProductOpt O(n) — Negativ-Falle',
+        type: 'code',
+        codeCheck: true,
+        prompt: 'maxProductOpt läuft in einem Durchgang (O(n)) über das Feld und ermittelt die zwei größten (max1, max2) sowie die zwei kleinsten Zahlen (min1, min2). Ergänze die if-Bedingung (ohne äußere Klammern), damit auch zwei negative Zahlen mit größerem Produkt berücksichtigt werden.',
+        code: `void maxProductOpt(int feld[], int n, int *zahl1, int *zahl2) {\n    int max1 = INT_MIN, max2 = INT_MIN;\n    int min1 = INT_MAX, min2 = INT_MAX;\n    for (int i = 0; i < n; i++) {\n        if (feld[i] > max1) { max2 = max1; max1 = feld[i]; }\n        else if (feld[i] > max2) { max2 = feld[i]; }\n        if (feld[i] < min1) { min2 = min1; min1 = feld[i]; }\n        else if (feld[i] < min2) { min2 = feld[i]; }\n    }\n    if (/* LÜCKE */) {\n        *zahl1 = max1; *zahl2 = max2;\n    } else {\n        *zahl1 = min1; *zahl2 = min2;\n    }\n}`,
+        options: null,
+        placeholder: 'C-Ausdruck / Codezeile eingeben',
+        expected: 'max1 * max2 >= min1 * min2',
+        expectedIndex: null,
+        acceptedFormats: [
+          'max1 * max2 > min1 * min2',
+          'min1 * min2 <= max1 * max2',
+          'min1 * min2 < max1 * max2',
+          'max2 * max1 >= min2 * min1',
+          'max2 * max1 > min2 * min1',
+          'max1 * max2 >= min2 * min1',
+          'max2 * max1 >= min1 * min2'
+        ],
+        explanation: 'Prüfungsfalle: Zwei stark negative Zahlen (z. B. -10 und -9 → +90) können ein größeres Produkt liefern als die beiden größten positiven Zahlen (z. B. 8 und 7 → +56). Deshalb vergleicht man max1 * max2 mit min1 * min2 in O(n).',
+        scriptRef: 'Teil 2 Probeklausur · Kap. 6.1',
+        points: 8,
+        labPreset: null
+      };
+    },
+
+    // 3. Codescape XOR C-string decryption loop
+    function genCCodeCodescapeXor(rng) {
+      const askCond = rng() < 0.5;
+      if (askCond) {
+        return {
+          id: nextId('c_coding', 'codescape_xor_cond'),
+          categoryId: 'c_coding',
+          moduleId: 'm2',
+          topicId: TOPIC_MAP.arrays_sizeof,
+          title: 'Teil 2 (Codescape): XOR-Entschlüsselung — C-String-Abbruchbedingung',
+          type: 'code',
+          codeCheck: true,
+          prompt: 'Im Codescape-Level soll der nullterminierte C-String str mit dem Byte-Schlüssel key zeichenweise per XOR entschlüsselt werden. Ergänze die fehlende Laufbedingung der for-Schleife.',
+          code: `void decrypt(char str[], char key) {\n    for (int i = 0; /* LÜCKE */; i++) {\n        str[i] ^= key;\n    }\n}`,
+          options: null,
+          placeholder: 'C-Ausdruck / Codezeile eingeben',
+          expected: "str[i] != '\\0'",
+          expectedIndex: null,
+          acceptedFormats: [
+            'str[i] != 0',
+            'str[i]',
+            "*(str + i) != '\\0'",
+            '*(str + i) != 0'
+          ],
+          explanation: "Jeder C-String endet mit dem Nullterminator '\\0' (ASCII 0). Die Schleife läuft solange str[i] != '\\0' und lässt das abschließende '\\0' unverändert.",
+          scriptRef: 'Teil 2 Probeklausur (Codescape) · Kap. 5.1',
+          points: 8,
+          labPreset: null
+        };
+      }
+
+      return {
+        id: nextId('c_coding', 'codescape_xor_body'),
+        categoryId: 'c_coding',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.bits_ops,
+        title: 'Teil 2 (Codescape): XOR-Entschlüsselung — Bitoperation im Rumpf',
+        type: 'code',
+        codeCheck: true,
+        prompt: 'Ergänze die fehlende Anweisung (mit Semikolon), die jedes Zeichen str[i] in-place mit dem Schlüssel key per bitweisem XOR verknüpft.',
+        code: `void decrypt(char str[], char key) {\n    for (int i = 0; str[i] != '\\0'; i++) {\n        /* LÜCKE */\n    }\n}`,
+        options: null,
+        placeholder: 'C-Ausdruck / Codezeile eingeben',
+        expected: 'str[i] ^= key;',
+        expectedIndex: null,
+        acceptedFormats: [
+          'str[i] = str[i] ^ key;',
+          'str[i] = key ^ str[i];'
+        ],
+        explanation: 'XOR ist selbstinvers ((c ^ key) ^ key == c). Mit str[i] ^= key; (bzw. str[i] = str[i] ^ key;) wird der Text direkt entschlüsselt.',
+        scriptRef: 'Teil 2 Probeklausur (Codescape) · Kap. 3.4 & 5.1',
+        points: 8,
+        labPreset: null
+      };
+    },
+
+    // 4. Codescape struct queue* pathfinder
+    function genCCodeCodescapeQueue(rng) {
+      const askGet = rng() < 0.5;
+      if (askGet) {
+        return {
+          id: nextId('c_coding', 'codescape_queue_get'),
+          categoryId: 'c_coding',
+          moduleId: 'm2',
+          topicId: TOPIC_MAP.struct_arrow,
+          title: 'Teil 2 (Codescape): Queue-Pfadfinder — get(&path) in O(1)',
+          type: 'code',
+          codeCheck: true,
+          prompt: 'Die Codescape-Queue-Bibliothek stellt char *get(struct queue *q) in O(1) bereit und liefert NULL, sobald die Queue leer ist. Ergänze den Funktionsaufruf (ohne Semikolon), um den nächsten Richtungsschritt aus der lokalen Variable path zu entnehmen.',
+          code: `void follow_path(struct queue path) {\n    char *c;\n    while ((c = /* LÜCKE */) != NULL) {\n        switch (*c) {\n            case 'N': move_north(); break;\n            case 'E': move_east();  break;\n            case 'S': move_south(); break;\n            case 'W': move_west();  break;\n        }\n    }\n}`,
+          options: null,
+          placeholder: 'C-Ausdruck / Codezeile eingeben',
+          expected: 'get(&path)',
+          expectedIndex: null,
+          acceptedFormats: [],
+          explanation: 'Da path als Wert (struct queue) vorliegt, get aber einen Zeiger struct queue* erwartet, muss die Adresse mit &path übergeben werden. Jedes get(&path) läuft bei verketteter Kopf-/Endzeiger-Queue in O(1).',
+          scriptRef: 'Teil 2 Probeklausur (Codescape) · Kap. 5.2 & 8.3',
+          points: 8,
+          labPreset: null
+        };
+      }
+
+      return {
+        id: nextId('c_coding', 'codescape_queue_switch'),
+        categoryId: 'c_coding',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.struct_arrow,
+        title: 'Teil 2 (Codescape): Queue-Pfadfinder — switch (*c)',
+        type: 'code',
+        codeCheck: true,
+        prompt: 'get(&path) liefert einen Zeiger char *c auf das nächste Richtungszeichen (\'N\', \'E\', \'S\', \'W\'). Ergänze den Ausdruck im switch-Kopf, damit das Zeichen selbst geprüft wird.',
+        code: `void follow_path(struct queue *path) {\n    char *c;\n    while ((c = get(path)) != NULL) {\n        switch (/* LÜCKE */) {\n            case 'N': move_north(); break;\n            case 'E': move_east();  break;\n            case 'S': move_south(); break;\n            case 'W': move_west();  break;\n        }\n    }\n}`,
+        options: null,
+        placeholder: 'C-Ausdruck / Codezeile eingeben',
+        expected: '*c',
+        expectedIndex: null,
+        acceptedFormats: ['c[0]'],
+        explanation: 'c ist ein Zeiger (char*), switch benötigt aber einen ganzzahligen Typ (char). Erst durch Dereferenzierung (*c bzw. c[0]) wird das gespeicherte Zeichen mit \'N\', \'E\', \'S\', \'W\' verglichen.',
+        scriptRef: 'Teil 2 Probeklausur (Codescape) · Kap. 3.3 & 3.5',
+        points: 8,
+        labPreset: null
+      };
+    },
+
+    // 5. Pointer swap(int *a, int *b)
+    function genCCodePointerSwap(rng) {
+      return {
+        id: nextId('c_coding', 'ptr_swap'),
+        categoryId: 'c_coding',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.scope_ref,
+        title: 'Teil 2 (C-Lückencode): Zeiger-swap — fehlende Dereferenzierung',
+        type: 'code',
+        codeCheck: true,
+        prompt: 'Die C-Funktion swap soll die Werte an den Adressen a und b tauschen. Ergänze die fehlende mittlere Zeile (mit Semikolon).',
+        code: `void swap(int *a, int *b) {\n    int tmp = *a;\n    /* LÜCKE */\n    *b = tmp;\n}`,
+        options: null,
+        placeholder: 'C-Ausdruck / Codezeile eingeben',
+        expected: '*a = *b;',
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: 'Nach dem Sichern von *a in tmp muss der Wert an Adresse b an Adresse a kopiert werden: *a = *b;. Ohne * würden nur lokale Zeigerkopien vertauscht.',
+        scriptRef: 'Skript Kap. 4.2 · S. 112–114 (KGÜ 4.P.a)',
+        points: 7,
+        labPreset: null
+      };
+    },
+
+    // 6. Dynamic malloc(n * sizeof(int)) + NULL check + free
+    function genCCodeMalloc(rng) {
+      return {
+        id: nextId('c_coding', 'malloc_arr'),
+        categoryId: 'c_coding',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.pointers,
+        title: 'Teil 2 (C-Lückencode): Dynamisches Feld mit malloc, NULL-Check & free',
+        type: 'code',
+        codeCheck: true,
+        prompt: 'Ergänze den fehlenden malloc-Aufruf (mit Semikolon), um Speicher für n Ganzzahlen vom Typ int auf dem Heap anzufordern.',
+        code: `#include <stdlib.h>\n\nint process(size_t n) {\n    int *arr = /* LÜCKE */\n    if (arr == NULL) return -1;\n    arr[0] = 42;\n    free(arr);\n    return 0;\n}`,
+        options: null,
+        placeholder: 'C-Ausdruck / Codezeile eingeben',
+        expected: 'malloc(n * sizeof(int));',
+        expectedIndex: null,
+        acceptedFormats: [
+          '(int*)malloc(n * sizeof(int));',
+          '(int *)malloc(n * sizeof(int));',
+          'malloc(sizeof(int) * n);',
+          '(int*)malloc(sizeof(int) * n);',
+          'malloc(n * sizeof(*arr));',
+          '(int*)malloc(n * sizeof(*arr));'
+        ],
+        explanation: 'malloc erwartet die Byte-Anzahl: n * sizeof(int). Anschließend prüft man immer auf NULL und gibt den Heap-Speicher nach Nutzung per free(arr) wieder frei.',
+        scriptRef: 'Skript Kap. 3.3 · S. 66–69',
+        points: 8,
+        labPreset: null
+      };
+    },
+
+    // 7. Linked list head-insert pointer order
+    function genCCodeListHeadInsert(rng) {
+      return {
+        id: nextId('c_coding', 'list_head_ins'),
+        categoryId: 'c_coding',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.lists_stacks,
+        title: 'Teil 2 (C-Lückencode): Verkettete Liste — Einfügen am Kopf (O(1))',
+        type: 'code',
+        codeCheck: true,
+        prompt: 'Der neue Knoten neu soll in O(1) am Anfang der einfach verketteten Liste (*head) eingefügt werden. Ergänze die fehlende Zeile VOR *head = neu; (mit Semikolon), damit die Restliste nicht verloren geht.',
+        code: `struct Node {\n    int data;\n    struct Node *next;\n};\n\nvoid push_front(struct Node **head, struct Node *neu) {\n    /* LÜCKE */\n    *head = neu;\n}`,
+        options: null,
+        placeholder: 'C-Ausdruck / Codezeile eingeben',
+        expected: 'neu->next = *head;',
+        expectedIndex: null,
+        acceptedFormats: ['(*neu).next = *head;'],
+        explanation: 'Zuerst muss neu->next auf den bisherigen Listenanfang *head zeigen; erst danach darf *head = neu; umgebogen werden. In umgekehrter Reihenfolge entstünde ein Memory Leak bzw. Selbstzyklus.',
+        scriptRef: 'Skript Kap. 8.1 · S. 232–238',
+        points: 7,
+        labPreset: null
+      };
+    },
+
+    // 8. Bit-mask C function (bit_check / bit_clear)
+    function genCCodeBitmask(rng) {
+      const askCheck = rng() < 0.5;
+      if (askCheck) {
+        return {
+          id: nextId('c_coding', 'bitmask_check'),
+          categoryId: 'c_coding',
+          moduleId: 'm2',
+          topicId: TOPIC_MAP.bits_ops,
+          title: 'Teil 2 (C-Lückencode): Bit-Funktion bit_check (KGÜ 5.N.d)',
+          type: 'code',
+          codeCheck: true,
+          prompt: 'Ergänze die fehlende return-Anweisung (mit Semikolon), die exakt 1 zurückgibt, falls Bit bit (0-basiert) in val gesetzt ist, und sonst 0.',
+          code: `unsigned int bit_check(unsigned char val, int bit) {\n    /* LÜCKE */\n}`,
+          options: null,
+          placeholder: 'C-Ausdruck / Codezeile eingeben',
+          expected: 'return (val >> bit) & 1;',
+          expectedIndex: null,
+          acceptedFormats: [
+            'return (val >> bit) & 1u;',
+            'return ((val >> bit) & 1);',
+            'return ((val >> bit) & 1u);',
+            'return (val & (1 << bit)) != 0;',
+            'return (val & (1u << bit)) != 0;'
+          ],
+          explanation: '(val >> bit) schiebt das gesuchte Bit an Position 0; & 1 blendet alle übrigen Bits aus und liefert exakt 0 oder 1.',
+          scriptRef: 'Skript Kap. 3.4 · S. 74–80 (KGÜ 5.N.d)',
+          points: 7,
+          labPreset: null
+        };
+      }
+
+      return {
+        id: nextId('c_coding', 'bitmask_clear'),
+        categoryId: 'c_coding',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.bits_ops,
+        title: 'Teil 2 (C-Lückencode): Bit-Funktion bit_clear (KGÜ 5.N.d)',
+        type: 'code',
+        codeCheck: true,
+        prompt: 'Ergänze die fehlende Anweisung (mit Semikolon), die gezielt Bit bit (0-basiert) in val auf 0 setzt und alle anderen Bits unverändert lässt.',
+        code: `unsigned char bit_clear(unsigned char val, int bit) {\n    /* LÜCKE */\n    return val;\n}`,
+        options: null,
+        placeholder: 'C-Ausdruck / Codezeile eingeben',
+        expected: 'val &= ~(1u << bit);',
+        expectedIndex: null,
+        acceptedFormats: [
+          'val &= ~(1 << bit);',
+          'val = val & ~(1u << bit);',
+          'val = val & ~(1 << bit);'
+        ],
+        explanation: 'Die invertierte Maske ~(1u << bit) trägt an Position bit eine 0 und überall sonst eine 1. Bitweises UND löscht genau dieses Bit.',
+        scriptRef: 'Skript Kap. 3.4 · S. 74–80 (KGÜ 5.N.d)',
+        points: 7,
+        labPreset: null
+      };
+    }
+  ];
+
+  function generateCCodingCategory(rng, forcedIndex) {
+    if (typeof forcedIndex === 'number' && forcedIndex >= 0 && forcedIndex < C_CODING_GENERATORS.length) {
+      return C_CODING_GENERATORS[forcedIndex](rng);
+    }
+    return pick(rng, C_CODING_GENERATORS)(rng);
+  }
+
+  // ---------------------------------------------------------------------------
   // Public Question & Exam Generators
   // ---------------------------------------------------------------------------
 
@@ -2516,7 +3170,8 @@
     complexity: generateComplexityCategory,
     trees_linear: generateTreesLinearCategory,
     graphs_design: generateGraphsDesignCategory,
-    code_output: generateCodeOutputCategory
+    code_output: generateCodeOutputCategory,
+    c_coding: generateCCodingCategory
   };
 
   function generateQuestion(categoryId, rng) {
@@ -2546,34 +3201,68 @@
     return extraArg !== undefined ? fn(r, extraArg) : fn(r);
   }
 
-  function generateExam(count = 18, rng) {
+  function generateExam(count = 20, rng) {
     const r = makeRng(rng);
-    const total = Math.max(1, Math.floor(Number(count) || 18));
+    const total = Math.max(1, Math.floor(Number(count) || 20));
     const seenPrompts = new Set();
     const exam = [];
 
-    if (total === 18) {
-      // Balanced 90-min Dynexite exam: m1: 4, m2: 4, m3: 5, m4: 5 (18 questions, ~56–62 points)
+    if (total === 20) {
+      // Realistic 90-pt GGI 1 exam: 16 Teil-1 questions across all 8 Teil-1 categories (~54-62 P.)
+      // + 4 distinct Teil-2 c_coding questions (28-32 P.) -> ~84-94 P. (~90 P.)
       // m1 (4): 2 pointers_memory + 2 bits_control
       exam.push(buildUniqueForCategory('pointers_memory', seenPrompts, r));
       exam.push(buildUniqueForCategory('pointers_memory', seenPrompts, r));
       exam.push(buildUniqueForCategory('bits_control', seenPrompts, r));
       exam.push(buildUniqueForCategory('bits_control', seenPrompts, r));
 
-      // m2 (4): 4 distinct stdout-Challenge templates
+      // m2 Teil 1 (2): 2 distinct stdout-Challenge templates
+      const codeIndices = shuffle(r, Array.from({ length: CODE_OUTPUT_GENERATORS.length }, (_, i) => i)).slice(0, 2);
+      codeIndices.forEach((idx) => {
+        exam.push(buildUniqueForCategory('code_output', seenPrompts, r, idx));
+      });
+
+      // m3 (5): 1 Quicksort + 1 Heapsort + 2 binsearch_fastpow + 1 complexity
+      exam.push(buildUniqueForCategory('quicksort', seenPrompts, r, 'qs'));
+      exam.push(buildUniqueForCategory('quicksort', seenPrompts, r, 'hs'));
+      exam.push(buildUniqueForCategory('binsearch_fastpow', seenPrompts, r));
+      exam.push(buildUniqueForCategory('binsearch_fastpow', seenPrompts, r));
+      exam.push(buildUniqueForCategory('complexity', seenPrompts, r));
+
+      // m4 (5): 3 trees_linear + 2 graphs_design (at least 1 high-yield Dijkstra/Kruskal)
+      exam.push(buildUniqueForCategory('trees_linear', seenPrompts, r));
+      exam.push(buildUniqueForCategory('trees_linear', seenPrompts, r));
+      exam.push(buildUniqueForCategory('trees_linear', seenPrompts, r));
+      exam.push(buildUniqueForCategory('graphs_design', seenPrompts, r, 'heavy'));
+      exam.push(buildUniqueForCategory('graphs_design', seenPrompts, r, 'heavy'));
+
+      // Teil 2 (4): 4 distinct c_coding questions (28-32 P.)
+      const codingIndices = shuffle(r, Array.from({ length: C_CODING_GENERATORS.length }, (_, i) => i)).slice(0, 4);
+      codingIndices.forEach((idx) => {
+        exam.push(buildUniqueForCategory('c_coding', seenPrompts, r, idx));
+      });
+
+      return exam;
+    }
+
+    if (total === 18) {
+      // Legacy balanced 18-question exam: m1: 4, m2: 4, m3: 5, m4: 5 (~50–70 points)
+      exam.push(buildUniqueForCategory('pointers_memory', seenPrompts, r));
+      exam.push(buildUniqueForCategory('pointers_memory', seenPrompts, r));
+      exam.push(buildUniqueForCategory('bits_control', seenPrompts, r));
+      exam.push(buildUniqueForCategory('bits_control', seenPrompts, r));
+
       const codeIndices = shuffle(r, Array.from({ length: CODE_OUTPUT_GENERATORS.length }, (_, i) => i)).slice(0, 4);
       codeIndices.forEach((idx) => {
         exam.push(buildUniqueForCategory('code_output', seenPrompts, r, idx));
       });
 
-      // m3 (5): 1 Quicksort + 1 Heapsort + 2 binsearch_fastpow + 1 complexity (or 1+1+1+2)
       exam.push(buildUniqueForCategory('quicksort', seenPrompts, r, 'qs'));
       exam.push(buildUniqueForCategory('quicksort', seenPrompts, r, 'hs'));
       exam.push(buildUniqueForCategory('binsearch_fastpow', seenPrompts, r));
       exam.push(buildUniqueForCategory('complexity', seenPrompts, r));
       exam.push(buildUniqueForCategory(r() < 0.5 ? 'binsearch_fastpow' : 'complexity', seenPrompts, r));
 
-      // m4 (5): 3 trees_linear + 2 graphs_design
       exam.push(buildUniqueForCategory('trees_linear', seenPrompts, r));
       exam.push(buildUniqueForCategory('trees_linear', seenPrompts, r));
       exam.push(buildUniqueForCategory('trees_linear', seenPrompts, r));
@@ -2586,7 +3275,7 @@
     // General count: cycle proportionally across modules m1, m2, m3, m4
     const modulePools = {
       m1: ['pointers_memory', 'bits_control'],
-      m2: ['code_output'],
+      m2: ['code_output', 'c_coding'],
       m3: ['quicksort', 'binsearch_fastpow', 'complexity'],
       m4: ['trees_linear', 'graphs_design']
     };
@@ -2684,6 +3373,30 @@
     return s;
   }
 
+  function normalizeCCode(str) {
+    const raw = String(str == null ? '' : str).trim();
+    if (!raw) return '';
+    // Split into string/char literals vs code segments so literals stay exact
+    const parts = raw.split(/('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")/g);
+    let out = '';
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      if (!part) continue;
+      if (i % 2 === 1) {
+        // Quoted literal: preserve verbatim
+        out += part;
+      } else {
+        let seg = part.replace(/\s+/g, ' ');
+        seg = seg.replace(
+          /\s*(->|<<=|>>=|<=|>=|==|!=|&&|\|\||<<|>>|\+\+|--|\+=|-=|\*=|\/=|%=|&=|\|=|\^=|[=+\-*/%<>!&|^~?:;,()[\]{}])\s*/g,
+          '$1'
+        );
+        out += seg;
+      }
+    }
+    return out.trim();
+  }
+
   function checkAnswer(question, rawUserAnswer) {
     if (!question || typeof question !== 'object') {
       return { correct: false, normalizedUser: '', expectedDisplay: '' };
@@ -2777,6 +3490,25 @@
               expectedDisplay
             };
           }
+        }
+      }
+      return {
+        correct: false,
+        normalizedUser: collapseSpaces(userRawStr),
+        expectedDisplay
+      };
+    }
+
+    // C-Code gap questions (whitespace-forgiving around operators, strict on syntax/case/semicolons)
+    if (question.type === 'code' || question.codeCheck) {
+      const normUser = normalizeCCode(userRawStr);
+      for (let i = 0; i < candidates.length; i++) {
+        if (normUser && normUser === normalizeCCode(candidates[i])) {
+          return {
+            correct: true,
+            normalizedUser: collapseSpaces(userRawStr),
+            expectedDisplay
+          };
         }
       }
       return {
@@ -2895,7 +3627,6 @@
 
   const QUIZZES = {
     CATEGORIES,
-    CUSTOM_SLOT,
     generateQuestion,
     generateExam,
     checkAnswer,

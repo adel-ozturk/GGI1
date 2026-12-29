@@ -3,25 +3,6 @@
 
   const GGI1 = (global.GGI1 = global.GGI1 || {});
 
-  function escHtml(value) {
-    if (GGI1.UI && typeof GGI1.UI.escHtml === 'function') {
-      return GGI1.UI.escHtml(value);
-    }
-    return String(value == null ? '' : value)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
-
-  function svgIcon(name, sizeClass) {
-    if (GGI1.UI && typeof GGI1.UI.svgIcon === 'function') {
-      return GGI1.UI.svgIcon(name, sizeClass);
-    }
-    return '';
-  }
-
   function showToast(msg, variant) {
     if (GGI1.APP && typeof GGI1.APP.toast === 'function') {
       GGI1.APP.toast(msg, variant || 'info');
@@ -39,35 +20,19 @@
     }
   }
 
-  function formatClock(totalSeconds) {
-    const sec = Math.max(0, Math.floor(totalSeconds));
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
-    return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
-  }
-
   function formatInlineCode(str) {
-    return escHtml(str || '').replace(/`([^`]+)`/g, '<code>$1</code>');
+    return GGI1.UI.escHtml(str || '').replace(/`([^`]+)`/g, '<code>$1</code>');
   }
 
   function formatMultiline(text) {
     return formatInlineCode(text).replace(/\n/g, '<br>');
   }
 
-  function formatDateShort(iso) {
-    if (!iso) return '–';
-    try {
-      const d = new Date(iso);
-      return d.toLocaleDateString('de-DE', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit'
-      });
-    } catch (_e) {
-      return String(iso).slice(0, 10);
-    }
+  function formatQuizCode(code) {
+    return GGI1.UI.escHtml(code || '').replace(
+      /\/\*\s*LÜCKE\s*\*\//g,
+      '<span class="code-gap-marker">/* LÜCKE */</span>'
+    );
   }
 
   function getCategoryLabel(catId) {
@@ -87,6 +52,7 @@
   }
 
   const EXAM_DURATION_SEC = 90 * 60;
+  const EXAM_SESSION_KEY = 'ggi1_active_exam_v2';
 
   let containerEl = null;
   let examTimerId = null;
@@ -134,6 +100,90 @@
     if (examTimerId) {
       clearInterval(examTimerId);
       examTimerId = null;
+    }
+  }
+
+  function saveActiveExam() {
+    try {
+      if (typeof sessionStorage === 'undefined') return;
+      if (!state.exam || state.exam.status !== 'running') {
+        sessionStorage.removeItem(EXAM_SESSION_KEY);
+        return;
+      }
+      const payload = {
+        questions: state.exam.questions,
+        currentIndex: state.exam.currentIndex,
+        answers: state.exam.answers,
+        flagged: state.exam.flagged,
+        remainingSec: state.exam.remainingSec,
+        startedAt: state.exam.startedAt,
+        savedAt: Date.now()
+      };
+      sessionStorage.setItem(EXAM_SESSION_KEY, JSON.stringify(payload));
+    } catch (_e) {
+      // sessionStorage may be unavailable in restricted contexts
+    }
+  }
+
+  function clearActiveExam() {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem(EXAM_SESSION_KEY);
+      }
+    } catch (_e) {}
+  }
+
+  function startExamInterval() {
+    clearExamInterval();
+    examTimerId = setInterval(() => {
+      if (!state.exam || state.exam.status !== 'running') {
+        clearExamInterval();
+        return;
+      }
+      state.exam.remainingSec = Math.max(0, state.exam.remainingSec - 1);
+      const clockEl = document.getElementById('exam-clock-display');
+      if (clockEl) {
+        clockEl.textContent = GGI1.UI.formatClock(state.exam.remainingSec);
+        clockEl.classList.toggle('is-low', state.exam.remainingSec <= 600);
+      }
+      if (state.exam.remainingSec % 5 === 0) {
+        saveActiveExam();
+      }
+      if (state.exam.remainingSec <= 0) {
+        showToast('Zeit abgelaufen, Klausur wird automatisch ausgewertet.', 'warn');
+        finishExam();
+      }
+    }, 1000);
+  }
+
+  function restoreActiveExam() {
+    try {
+      if (typeof sessionStorage === 'undefined') return false;
+      const raw = sessionStorage.getItem(EXAM_SESSION_KEY);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.questions) || parsed.questions.length === 0) {
+        return false;
+      }
+      const rem = Math.max(1, Math.floor(Number(parsed.remainingSec) || EXAM_DURATION_SEC));
+      const idx = Math.max(0, Math.min(parsed.questions.length - 1, Number(parsed.currentIndex) || 0));
+      state.exam = {
+        status: 'running',
+        questions: parsed.questions,
+        currentIndex: idx,
+        answers: parsed.answers && typeof parsed.answers === 'object' ? parsed.answers : {},
+        flagged: parsed.flagged && typeof parsed.flagged === 'object' ? parsed.flagged : {},
+        remainingSec: rem,
+        startedAt: Number(parsed.startedAt) || Date.now(),
+        confirmAction: null,
+        reviewFilter: 'all',
+        summary: null
+      };
+      state.mode = 'exam';
+      startExamInterval();
+      return true;
+    } catch (_e) {
+      return false;
     }
   }
 
@@ -216,7 +266,7 @@
     const QUIZZES = GGI1.QUIZZES;
     if (!QUIZZES) return;
     clearExamInterval();
-    const questions = QUIZZES.generateExam(18);
+    const questions = QUIZZES.generateExam(20);
     state.mode = 'exam';
     state.exam = {
       status: 'running',
@@ -230,23 +280,8 @@
       reviewFilter: 'all',
       summary: null
     };
-
-    examTimerId = setInterval(() => {
-      if (!state.exam || state.exam.status !== 'running') {
-        clearExamInterval();
-        return;
-      }
-      state.exam.remainingSec = Math.max(0, state.exam.remainingSec - 1);
-      const clockEl = document.getElementById('exam-clock-display');
-      if (clockEl) {
-        clockEl.textContent = formatClock(state.exam.remainingSec);
-        clockEl.classList.toggle('is-low', state.exam.remainingSec <= 600);
-      }
-      if (state.exam.remainingSec <= 0) {
-        showToast('Zeit abgelaufen, Klausur wird automatisch ausgewertet.', 'warn');
-        finishExam();
-      }
-    }, 1000);
+    saveActiveExam();
+    startExamInterval();
 
     state.shouldFocusInput = questions[0] && questions[0].type !== 'mc';
     render();
@@ -255,6 +290,7 @@
   function finishExam() {
     if (!state.exam || state.exam.status !== 'running') return;
     clearExamInterval();
+    clearActiveExam();
 
     const QUIZZES = GGI1.QUIZZES;
     const STORE = GGI1.STORE;
@@ -422,16 +458,20 @@
           .join('') +
         '</div>';
     } else {
+      const isCodeGap = q.type === 'code' || q.categoryId === 'c_coding';
+      const placeholder = q.placeholder || (isCodeGap ? 'C-Ausdruck eingeben' : 'Antwort eingeben …');
       answerHtml =
         '<form class="answer-row" data-action="' +
         opts.submitAction +
         '">' +
         '<label class="sr-only" for="trainer-answer-input">Deine Antwort</label>' +
-        '<input id="trainer-answer-input" name="answer" type="text" class="text-input text-input--mono" value="' +
-        escHtml(opts.userAnswer || '') +
+        '<input id="trainer-answer-input" name="answer" type="text" class="text-input text-input--mono' +
+        (isCodeGap ? ' code-gap-input' : '') +
+        '" value="' +
+        GGI1.UI.escHtml(opts.userAnswer || '') +
         '" placeholder="' +
-        escHtml(q.placeholder || 'Antwort eingeben …') +
-        '" autocomplete="off" spellcheck="false"' +
+        GGI1.UI.escHtml(placeholder) +
+        '" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"' +
         (checked ? ' disabled' : '') +
         '>' +
         (!checked
@@ -449,21 +489,21 @@
         '" role="status">' +
         '<div class="feedback-head">' +
         '<span class="callout-trap-title">' +
-        svgIcon(result.correct ? 'check' : 'x', 'icon--sm') +
+        GGI1.UI.svgIcon(result.correct ? 'check' : 'x', 'icon--sm') +
         ' ' +
         (result.correct
           ? opts.okHeading || 'Korrekt gelöst!'
           : opts.wrongHeading || 'Nicht korrekt – Musterlösung prüfen') +
         '</span>' +
-        (q.scriptRef ? '<span class="badge badge--neutral">' + escHtml(q.scriptRef) + '</span>' : '') +
+        (q.scriptRef ? '<span class="badge badge--neutral">' + GGI1.UI.escHtml(q.scriptRef) + '</span>' : '') +
         '</div>' +
         (!result.correct
           ? '<div class="metric-pair" style="justify-content:flex-start;gap:18px;flex-wrap:wrap;">' +
             '<span>Deine Antwort: <code class="mono">' +
-            escHtml(result.normalizedUser || opts.userAnswer || '–') +
+            GGI1.UI.escHtml(result.normalizedUser || opts.userAnswer || '–') +
             '</code></span>' +
             '<span>Erwartet: <code class="mono"><strong>' +
-            escHtml(result.expectedDisplay) +
+            GGI1.UI.escHtml(result.expectedDisplay) +
             '</strong></code></span>' +
             '</div>'
           : '') +
@@ -474,23 +514,23 @@
         '<div class="action-bar">' +
         (q.labPreset
           ? '<button type="button" class="btn btn--secondary btn--sm" data-action="open-lab-current">' +
-            svgIcon('lab', 'icon--sm') +
+            GGI1.UI.svgIcon('lab', 'icon--sm') +
             ' Im Labor öffnen</button>'
           : '') +
         (opts.retryAction && !result.correct
           ? '<button type="button" class="btn btn--secondary btn--sm" data-action="' +
             opts.retryAction +
             '">' +
-            svgIcon('reset', 'icon--sm') +
+            GGI1.UI.svgIcon('reset', 'icon--sm') +
             ' Nochmal versuchen</button>'
           : '') +
         '</div>' +
         '<button type="button" class="btn btn--primary btn--sm" data-action="' +
         opts.nextAction +
         '">' +
-        escHtml(opts.nextLabel || 'Nächste Aufgabe') +
+        GGI1.UI.escHtml(opts.nextLabel || 'Nächste Aufgabe') +
         ' ' +
-        svgIcon('arrow-right', 'icon--sm') +
+        GGI1.UI.svgIcon('arrow-right', 'icon--sm') +
         '</button>' +
         '</div>' +
         '</div>';
@@ -505,13 +545,13 @@
       '</h3>' +
       '<div class="quiz-meta" style="margin-top:6px;">' +
       '<span class="badge badge--info">' +
-      escHtml(getCategoryLabel(q.categoryId)) +
+      GGI1.UI.escHtml(getCategoryLabel(q.categoryId)) +
       '</span>' +
-      (q.moduleId ? '<span class="badge badge--neutral">' + escHtml(q.moduleId.toUpperCase()) + '</span>' : '') +
+      (q.moduleId ? '<span class="badge badge--neutral">' + GGI1.UI.escHtml(q.moduleId.toUpperCase()) + '</span>' : '') +
       '<span class="badge badge--neutral">' +
       (q.points || 3) +
       ' P.</span>' +
-      (q.scriptRef ? '<span class="badge badge--neutral">' + escHtml(q.scriptRef) + '</span>' : '') +
+      (q.scriptRef ? '<span class="badge badge--neutral">' + GGI1.UI.escHtml(q.scriptRef) + '</span>' : '') +
       '</div>' +
       '</div>' +
       '<div class="action-bar">' +
@@ -519,11 +559,11 @@
         ? '<button type="button" class="flag-btn' +
           (isTopicFlagged ? ' is-flagged' : '') +
           '" data-action="toggle-topic-flag" data-topic-id="' +
-          escHtml(q.topicId) +
+          GGI1.UI.escHtml(q.topicId) +
           '" aria-pressed="' +
           (isTopicFlagged ? 'true' : 'false') +
           '">' +
-          svgIcon('flag', 'icon--xs') +
+          GGI1.UI.svgIcon('flag', 'icon--xs') +
           ' ' +
           (isTopicFlagged ? 'Thema markiert' : 'Thema markieren') +
           ' <span class="kbd">F</span></button>'
@@ -538,7 +578,7 @@
       '<p class="quiz-prompt">' +
       formatMultiline(q.prompt) +
       '</p>' +
-      (q.code ? '<pre class="quiz-code"><code>' + escHtml(q.code) + '</code></pre>' : '') +
+      (q.code ? '<pre class="quiz-code"><code>' + formatQuizCode(q.code) + '</code></pre>' : '') +
       answerHtml +
       feedbackHtml +
       '<div class="shortcut-strip">' +
@@ -587,11 +627,11 @@
             '<button type="button" class="chip' +
             (state.drillCategory === cat.id ? ' is-active' : '') +
             '" data-action="drill-cat" data-cat="' +
-            escHtml(cat.id) +
+            GGI1.UI.escHtml(cat.id) +
             '" title="' +
-            escHtml(cat.label) +
+            GGI1.UI.escHtml(cat.label) +
             '">' +
-            escHtml(cat.short) +
+            GGI1.UI.escHtml(cat.short) +
             ' <span class="chip-meta">' +
             pct +
             '</span></button>'
@@ -617,9 +657,6 @@
       '</div>' +
       '<div class="action-bar">' +
       sessionBadge +
-      (QUIZZES.CUSTOM_SLOT
-        ? '<span class="badge badge--neutral">' + escHtml(QUIZZES.CUSTOM_SLOT.label) + '</span>'
-        : '') +
       '</div>' +
       '</div>' +
       '<div class="filter-bar" role="group" aria-label="Drill-Kategorie wählen">' +
@@ -652,11 +689,11 @@
       return (
         '<div class="sheet">' +
         '<div class="empty-state">' +
-        svgIcon('check', 'icon') +
+        GGI1.UI.svgIcon('check', 'icon') +
         '<div class="empty-state-title">Fehler-Queue ist leer</div>' +
         '<p class="empty-state-text">Falsch beantwortete Aufgaben aus dem Fokus-Drill oder der 90-Minuten-Simulation werden automatisch hier gesammelt. Sobald du sie hier richtig löst, verschwinden sie wieder.</p>' +
         '<button type="button" class="btn btn--primary" data-action="trainer-mode" data-mode="drill">' +
-        svgIcon('target', 'icon--sm') +
+        GGI1.UI.svgIcon('target', 'icon--sm') +
         ' Fokus-Drill starten</button>' +
         '</div>' +
         '</div>'
@@ -672,7 +709,7 @@
           mistakes.length +
           ')</h3>' +
           '<button type="button" class="btn btn--xs btn--danger" data-action="mistakes-ask-clear">' +
-          svgIcon('trash', 'icon--xs') +
+          GGI1.UI.svgIcon('trash', 'icon--xs') +
           ' Queue leeren</button>' +
           '</div>' +
           (state.confirmClearMistakes
@@ -703,7 +740,7 @@
                 '</button>' +
                 '<div class="topic-meta">' +
                 '<span class="badge badge--neutral">' +
-                escHtml(getCategoryLabel(m.categoryId)) +
+                GGI1.UI.escHtml(getCategoryLabel(m.categoryId)) +
                 '</span>' +
                 '<span>Fehlversuche: ' +
                 (m.attempts || 1) +
@@ -711,9 +748,9 @@
                 '</div>' +
                 '</div>' +
                 '<button type="button" class="btn btn--xs btn--ghost" data-action="mistake-remove" data-id="' +
-                escHtml(m.id) +
+                GGI1.UI.escHtml(m.id) +
                 '" aria-label="Eintrag entfernen">' +
-                svgIcon('x', 'icon--xs') +
+                GGI1.UI.svgIcon('x', 'icon--xs') +
                 '</button>' +
                 '</div>' +
                 '</div>'
@@ -736,10 +773,10 @@
       '<div class="action-bar">' +
       (mistakes.length > 1
         ? '<button type="button" class="btn btn--sm btn--secondary" data-action="mistake-prev">' +
-          svgIcon('prev', 'icon--sm') +
+          GGI1.UI.svgIcon('prev', 'icon--sm') +
           ' Vorherige</button>' +
           '<button type="button" class="btn btn--sm btn--secondary" data-action="mistake-next">Nächste ' +
-          svgIcon('next', 'icon--sm') +
+          GGI1.UI.svgIcon('next', 'icon--sm') +
           '</button>'
         : '') +
       '</div>' +
@@ -783,7 +820,7 @@
               (h) =>
                 '<tr>' +
                 '<td>' +
-                escHtml(formatDateShort(h.date)) +
+                GGI1.UI.escHtml(GGI1.UI.formatDateShort(h.date)) +
                 '</td>' +
                 '<td class="mono-cell num-col">' +
                 h.score +
@@ -796,10 +833,10 @@
                 '<td><span class="badge ' +
                 (h.passed ? 'badge--ok' : 'badge--danger') +
                 '">' +
-                escHtml(h.grade) +
+                GGI1.UI.escHtml(h.grade) +
                 '</span></td>' +
                 '<td class="mono-cell num-col">' +
-                formatClock(h.durationSec || 0) +
+                GGI1.UI.formatClock(h.durationSec || 0) +
                 '</td>' +
                 '</tr>'
             )
@@ -812,18 +849,18 @@
         '<div class="sheet-header">' +
         '<div>' +
         '<h2>90-Minuten Dynexite-Simulation</h2>' +
-        '<p class="sheet-subtitle">Prüfungsnahe Simulation mit 18 ausbalancierten Aufgaben aus allen 4 Modulen (M1: 4, M2: 4, M3: 5, M4: 5), echtem 90:00-Countdown, RWTH-Notenschätzung und automatischer Markierung schwacher Themen (&lt; 50 %).</p>' +
+        '<p class="sheet-subtitle">Prüfungsnahe Simulation mit 20 Aufgaben (~90 P.) aus Teil 1 (Theorie, Algorithmen &amp; Datenstrukturen) und Teil 2 (C-Lückencode), echtem 90:00-Countdown, RWTH-Notenschätzung und automatischer Markierung schwacher Themen (&lt; 50 %).</p>' +
         '</div>' +
         '</div>' +
         '<div class="exam-grade-box" style="margin-bottom:16px;">' +
-        '<div class="exam-stat-cell"><span class="exam-stat-label">Aufgaben</span><span class="exam-stat-value">18 Fragen</span></div>' +
+        '<div class="exam-stat-cell"><span class="exam-stat-label">Aufgaben</span><span class="exam-stat-value">20 Fragen (~90 P.)</span></div>' +
         '<div class="exam-stat-cell"><span class="exam-stat-label">Bearbeitungszeit</span><span class="exam-stat-value">90:00 Min.</span></div>' +
         '<div class="exam-stat-cell"><span class="exam-stat-label">Bestehensgrenze</span><span class="exam-stat-value">50 % (4,0)</span></div>' +
-        '<div class="exam-stat-cell"><span class="exam-stat-label">Auswertung</span><span class="exam-stat-value">Sofort + Labor-Links</span></div>' +
+        '<div class="exam-stat-cell"><span class="exam-stat-label">Aufbau</span><span class="exam-stat-value">Teil 1 + Teil 2 (C-Code)</span></div>' +
         '</div>' +
         '<div class="action-bar">' +
         '<button type="button" class="btn btn--primary" data-action="exam-start">' +
-        svgIcon('play', 'icon--sm') +
+        GGI1.UI.svgIcon('play', 'icon--sm') +
         ' 90-Minuten-Simulation starten</button>' +
         '</div>' +
         '</div>' +
@@ -902,16 +939,20 @@
             .join('') +
           '</div>';
       } else {
+        const isCodeGap = q.type === 'code' || q.categoryId === 'c_coding';
+        const placeholder = q.placeholder || (isCodeGap ? 'C-Ausdruck eingeben' : 'Antwort eingeben …');
         inputHtml =
           '<div class="answer-row">' +
           '<label class="sr-only" for="exam-answer-input">Antwort auf Aufgabe ' +
           (idx + 1) +
           '</label>' +
-          '<input id="exam-answer-input" type="text" class="text-input text-input--mono" data-action="exam-text-input" value="' +
-          escHtml(curAnswer || '') +
+          '<input id="exam-answer-input" type="text" class="text-input text-input--mono' +
+          (isCodeGap ? ' code-gap-input' : '') +
+          '" data-action="exam-text-input" value="' +
+          GGI1.UI.escHtml(curAnswer || '') +
           '" placeholder="' +
-          escHtml(q.placeholder || 'Antwort eingeben …') +
-          '" autocomplete="off" spellcheck="false">' +
+          GGI1.UI.escHtml(placeholder) +
+          '" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">' +
           '</div>';
       }
 
@@ -942,11 +983,11 @@
       return (
         '<div class="exam-timer-bar">' +
         '<div class="action-bar">' +
-        svgIcon('clock', 'icon--sm') +
+        GGI1.UI.svgIcon('clock', 'icon--sm') +
         '<span class="exam-clock' +
         (exam.remainingSec <= 600 ? ' is-low' : '') +
         '" id="exam-clock-display">' +
-        formatClock(exam.remainingSec) +
+        GGI1.UI.formatClock(exam.remainingSec) +
         '</span>' +
         '<span class="badge badge--info">Beantwortet: ' +
         answeredCount +
@@ -958,7 +999,7 @@
         '<div class="action-bar">' +
         '<button type="button" class="btn btn--ghost btn--sm" data-action="exam-ask-abort">Abbrechen</button>' +
         '<button type="button" class="btn btn--primary btn--sm" data-action="exam-ask-submit">' +
-        svgIcon('check', 'icon--sm') +
+        GGI1.UI.svgIcon('check', 'icon--sm') +
         ' Klausur abgeben</button>' +
         '</div>' +
         '</div>' +
@@ -976,10 +1017,10 @@
         '</h3>' +
         '<div class="quiz-meta" style="margin-top:6px;">' +
         '<span class="badge badge--info">' +
-        escHtml(getCategoryLabel(q.categoryId)) +
+        GGI1.UI.escHtml(getCategoryLabel(q.categoryId)) +
         '</span>' +
         '<span class="badge badge--neutral">' +
-        escHtml((q.moduleId || '').toUpperCase()) +
+        GGI1.UI.escHtml((q.moduleId || '').toUpperCase()) +
         '</span>' +
         '<span class="badge badge--neutral">' +
         (q.points || 3) +
@@ -991,7 +1032,7 @@
         '" data-action="exam-flag" aria-pressed="' +
         (isFlagged ? 'true' : 'false') +
         '">' +
-        svgIcon('flag', 'icon--xs') +
+        GGI1.UI.svgIcon('flag', 'icon--xs') +
         ' ' +
         (isFlagged ? 'Markiert' : 'Markieren') +
         ' <span class="kbd">F</span></button>' +
@@ -999,20 +1040,20 @@
         '<p class="quiz-prompt">' +
         formatMultiline(q.prompt) +
         '</p>' +
-        (q.code ? '<pre class="quiz-code"><code>' + escHtml(q.code) + '</code></pre>' : '') +
+        (q.code ? '<pre class="quiz-code"><code>' + formatQuizCode(q.code) + '</code></pre>' : '') +
         inputHtml +
         '<div class="stepper-bar">' +
         '<button type="button" class="btn btn--sm btn--secondary" data-action="exam-prev"' +
         (idx <= 0 ? ' disabled' : '') +
         '>' +
-        svgIcon('prev', 'icon--sm') +
+        GGI1.UI.svgIcon('prev', 'icon--sm') +
         ' Vorherige</button>' +
         (idx < total - 1
           ? '<button type="button" class="btn btn--sm btn--primary" data-action="exam-next">Nächste ' +
-            svgIcon('next', 'icon--sm') +
+            GGI1.UI.svgIcon('next', 'icon--sm') +
             '</button>'
           : '<button type="button" class="btn btn--sm btn--primary" data-action="exam-ask-submit">' +
-            svgIcon('check', 'icon--sm') +
+            GGI1.UI.svgIcon('check', 'icon--sm') +
             ' Klausur abgeben</button>') +
         '</div>' +
         '</div>' +
@@ -1042,7 +1083,7 @@
         return (
           '<tr>' +
           '<td><strong>' +
-          escHtml(getModuleLabel(mId)) +
+          GGI1.UI.escHtml(getModuleLabel(mId)) +
           '</strong></td>' +
           '<td class="mono-cell num-col">' +
           mb.correct +
@@ -1099,30 +1140,30 @@
               (item.check.correct ? 'Richtig (+' + item.pointsEarned + ' P.)' : 'Falsch (0 / ' + item.pointsMax + ' P.)') +
               '</span>' +
               '<span class="badge badge--neutral">' +
-              escHtml(getCategoryLabel(q.categoryId)) +
+              GGI1.UI.escHtml(getCategoryLabel(q.categoryId)) +
               '</span>' +
-              (q.scriptRef ? '<span class="badge badge--neutral">' + escHtml(q.scriptRef) + '</span>' : '') +
+              (q.scriptRef ? '<span class="badge badge--neutral">' + GGI1.UI.escHtml(q.scriptRef) + '</span>' : '') +
               '</div>' +
               '</div>' +
               (q.labPreset
                 ? '<button type="button" class="btn btn--xs btn--secondary" data-action="exam-open-lab" data-idx="' +
                   item.index +
                   '">' +
-                  svgIcon('lab', 'icon--xs') +
+                  GGI1.UI.svgIcon('lab', 'icon--xs') +
                   ' Im Labor öffnen</button>'
                 : '') +
               '</div>' +
               '<p class="quiz-prompt">' +
               formatMultiline(q.prompt) +
               '</p>' +
-              (q.code ? '<pre class="quiz-code"><code>' + escHtml(q.code) + '</code></pre>' : '') +
+              (q.code ? '<pre class="quiz-code"><code>' + formatQuizCode(q.code) + '</code></pre>' : '') +
               '<div class="well">' +
               '<div class="metric-pair" style="justify-content:flex-start;gap:18px;flex-wrap:wrap;margin-bottom:6px;">' +
               '<span>Deine Antwort: <code class="mono">' +
-              escHtml(userDisp) +
+              GGI1.UI.escHtml(userDisp) +
               '</code></span>' +
               '<span>Musterlösung: <code class="mono"><strong>' +
-              escHtml(item.check.expectedDisplay) +
+              GGI1.UI.escHtml(item.check.expectedDisplay) +
               '</strong></code></span>' +
               '</div>' +
               '<div class="feedback-body">' +
@@ -1149,7 +1190,7 @@
       '</div>' +
       '<div class="action-bar">' +
       '<button type="button" class="btn btn--primary btn--sm" data-action="exam-start">' +
-      svgIcon('reset', 'icon--sm') +
+      GGI1.UI.svgIcon('reset', 'icon--sm') +
       ' Neue Simulation</button>' +
       '<button type="button" class="btn btn--secondary btn--sm" data-action="trainer-mode" data-mode="mistakes">Zur Fehler-Queue</button>' +
       '</div>' +
@@ -1170,10 +1211,10 @@
       '<div class="exam-stat-cell"><span class="exam-stat-label">RWTH-Notenschätzung</span><span class="exam-stat-value" style="color:' +
       (sum.gradeInfo.passed ? 'var(--ok-text)' : 'var(--danger-text)') +
       ';">' +
-      escHtml(sum.gradeInfo.label) +
+      GGI1.UI.escHtml(sum.gradeInfo.label) +
       '</span></div>' +
       '<div class="exam-stat-cell"><span class="exam-stat-label">Benötigte Zeit</span><span class="exam-stat-value">' +
-      formatClock(sum.durationSec) +
+      GGI1.UI.formatClock(sum.durationSec) +
       '</span></div>' +
       '</div>' +
       '<div class="table-wrap"><table class="data-table">' +
@@ -1226,14 +1267,14 @@
       '" aria-selected="' +
       (state.mode === 'drill' ? 'true' : 'false') +
       '" data-action="trainer-mode" data-mode="drill">' +
-      svgIcon('target', 'icon--sm') +
+      GGI1.UI.svgIcon('target', 'icon--sm') +
       ' Fokus-Drill</button>' +
       '<button type="button" role="tab" class="segmented-btn' +
       (state.mode === 'mistakes' ? ' is-active' : '') +
       '" aria-selected="' +
       (state.mode === 'mistakes' ? 'true' : 'false') +
       '" data-action="trainer-mode" data-mode="mistakes">' +
-      svgIcon('alert', 'icon--sm') +
+      GGI1.UI.svgIcon('alert', 'icon--sm') +
       ' Fehler-Queue <span class="badge ' +
       (mistakeCount > 0 ? 'badge--danger' : 'badge--neutral') +
       '">' +
@@ -1244,7 +1285,7 @@
       '" aria-selected="' +
       (state.mode === 'exam' ? 'true' : 'false') +
       '" data-action="trainer-mode" data-mode="exam">' +
-      svgIcon('clock', 'icon--sm') +
+      GGI1.UI.svgIcon('clock', 'icon--sm') +
       ' 90-Min-Simulation</button>' +
       '</div>' +
       '</div>';
@@ -1424,6 +1465,7 @@
         const optIdx = Number(btn.getAttribute('data-idx'));
         if (!Number.isNaN(optIdx)) {
           state.exam.answers[state.exam.currentIndex] = optIdx;
+          saveActiveExam();
           render();
         }
         return;
@@ -1434,6 +1476,7 @@
         if (!Number.isNaN(idx) && idx >= 0 && idx < state.exam.questions.length) {
           state.exam.currentIndex = idx;
           state.shouldFocusInput = state.exam.questions[idx].type !== 'mc';
+          saveActiveExam();
           render();
         }
         return;
@@ -1444,6 +1487,7 @@
         const nextIdx = Math.max(0, Math.min(state.exam.questions.length - 1, state.exam.currentIndex + delta));
         state.exam.currentIndex = nextIdx;
         state.shouldFocusInput = state.exam.questions[nextIdx].type !== 'mc';
+        saveActiveExam();
         render();
         return;
       }
@@ -1451,6 +1495,7 @@
       if (action === 'exam-flag' && state.exam && state.exam.status === 'running') {
         const i = state.exam.currentIndex;
         state.exam.flagged[i] = !state.exam.flagged[i];
+        saveActiveExam();
         render();
         return;
       }
@@ -1480,6 +1525,7 @@
 
       if (action === 'exam-confirm-abort') {
         clearExamInterval();
+        clearActiveExam();
         state.exam = null;
         showToast('Simulation abgebrochen.', 'info');
         render();
@@ -1520,6 +1566,7 @@
       const inp = e.target.closest('[data-action="exam-text-input"]');
       if (!inp || !state.exam || state.exam.status !== 'running') return;
       state.exam.answers[state.exam.currentIndex] = inp.value;
+      saveActiveExam();
     });
   }
 
@@ -1581,6 +1628,7 @@
         if (Array.isArray(q.options) && idx < q.options.length) {
           e.preventDefault();
           state.exam.answers[state.exam.currentIndex] = idx;
+          saveActiveExam();
           render();
         }
         return;
@@ -1588,12 +1636,14 @@
       if (e.key === 'ArrowLeft' && state.exam.currentIndex > 0) {
         e.preventDefault();
         state.exam.currentIndex -= 1;
+        saveActiveExam();
         render();
         return;
       }
       if (e.key === 'ArrowRight' && state.exam.currentIndex < state.exam.questions.length - 1) {
         e.preventDefault();
         state.exam.currentIndex += 1;
+        saveActiveExam();
         render();
         return;
       }
@@ -1601,6 +1651,7 @@
         e.preventDefault();
         const i = state.exam.currentIndex;
         state.exam.flagged[i] = !state.exam.flagged[i];
+        saveActiveExam();
         render();
       }
     }
@@ -1613,6 +1664,7 @@
   function init(container) {
     containerEl = container;
     loadNextDrillQuestion();
+    restoreActiveExam();
     bindEvents();
     render();
   }

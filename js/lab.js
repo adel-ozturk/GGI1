@@ -4,77 +4,6 @@
   const GGI1 = (global.GGI1 = global.GGI1 || {});
 
   /* =========================================================================
-   * Shared Safe UI Utilities (HTML Escaping & Crisp Inline SVG Icon System)
-   * ========================================================================= */
-
-  function escHtml(value) {
-    return String(value == null ? '' : value)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
-
-  const ICON_PATHS = {
-    play: '<polygon points="6 4 20 12 6 20 6 4"/>',
-    pause: '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>',
-    prev: '<polyline points="15 18 9 12 15 6"/>',
-    next: '<polyline points="9 18 15 12 9 6"/>',
-    first: '<polyline points="11 17 6 12 11 7"/><line x1="18" y1="6" x2="18" y2="18"/>',
-    last: '<polyline points="13 17 18 12 13 7"/><line x1="6" y1="6" x2="6" y2="18"/>',
-    reset: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/>',
-    shuffle: '<polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/>',
-    alert: '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
-    check: '<polyline points="20 6 9 17 4 12"/>',
-    x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
-    info: '<circle cx="12" cy="12" r="9"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
-    flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/>',
-    lab: '<circle cx="12" cy="5" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M10.6 7.1L7.4 15.8"/><path d="M13.4 7.1L16.6 15.8"/>',
-    target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
-    search: '<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
-    external: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>',
-    video: '<polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/>',
-    code: '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
-    book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
-    forum: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
-    note: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>',
-    'chevron-down': '<polyline points="6 9 12 15 18 9"/>',
-    'chevron-up': '<polyline points="18 15 12 9 6 15"/>',
-    'chevron-right': '<polyline points="9 18 15 12 9 6"/>',
-    eye: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>',
-    'eye-off': '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/>',
-    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
-    upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
-    sync: '<path d="M21 12a9 9 0 0 0-15.5-6.3L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15.5 6.3L21 16"/><path d="M16 16h5v5"/>',
-    trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
-    clock: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>',
-    calendar: '<rect x="3" y="4" width="18" height="17" rx="2"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
-    plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
-    minus: '<line x1="5" y1="12" x2="19" y2="12"/>',
-    'arrow-right': '<line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>',
-    sort: '<line x1="4" y1="6" x2="16" y2="6"/><line x1="4" y1="12" x2="12" y2="12"/><line x1="4" y1="18" x2="8" y2="18"/><polyline points="15 15 18 18 21 15"/><line x1="18" y1="18" x2="18" y2="10"/>',
-    heap: '<circle cx="12" cy="5" r="2.2"/><circle cx="6.5" cy="12.5" r="2.2"/><circle cx="17.5" cy="12.5" r="2.2"/><circle cx="4" cy="19.5" r="2"/><circle cx="9.5" cy="19.5" r="2"/><line x1="10.6" y1="6.8" x2="7.8" y2="10.7"/><line x1="13.4" y1="6.8" x2="16.2" y2="10.7"/><line x1="5.6" y1="14.5" x2="4.6" y2="17.6"/><line x1="7.4" y1="14.5" x2="8.8" y2="17.6"/>',
-    tree: '<circle cx="12" cy="5" r="2.3"/><circle cx="6" cy="13" r="2.3"/><circle cx="18" cy="13" r="2.3"/><circle cx="15" cy="20" r="2"/><line x1="10.4" y1="6.7" x2="7.5" y2="11.1"/><line x1="13.6" y1="6.7" x2="16.5" y2="11.1"/><line x1="17" y1="15" x2="15.8" y2="18.1"/>',
-    network: '<circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><line x1="7.3" y1="11" x2="16.7" y2="7"/><line x1="7.3" y1="13" x2="16.7" y2="17"/><line x1="19" y1="8.5" x2="19" y2="15.5"/>',
-    cpu: '<rect x="6" y="6" width="12" height="12" rx="1.5"/><line x1="9" y1="2" x2="9" y2="6"/><line x1="15" y1="2" x2="15" y2="6"/><line x1="9" y1="18" x2="9" y2="22"/><line x1="15" y1="18" x2="15" y2="22"/><line x1="2" y1="9" x2="6" y2="9"/><line x1="2" y1="15" x2="6" y2="15"/><line x1="18" y1="9" x2="22" y2="9"/><line x1="18" y1="15" x2="22" y2="15"/>'
-  };
-
-  function svgIcon(name, sizeClass) {
-    const cls = sizeClass ? 'icon ' + sizeClass : 'icon';
-    const body = ICON_PATHS[name] || ICON_PATHS.info;
-    return (
-      '<svg class="' +
-      cls +
-      '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-      body +
-      '</svg>'
-    );
-  }
-
-  GGI1.UI = Object.assign(GGI1.UI || {}, { escHtml, svgIcon });
-
-  /* =========================================================================
    * Algorithm Lab State & Engine Helpers
    * ========================================================================= */
 
@@ -384,15 +313,15 @@
       info.set(0);
     }
     state.isPlaying = true;
-    render();
+    updateStepView();
     playTimer = setInterval(() => {
       const cur = getCurrentStepInfo();
       if (cur.current < cur.total - 1) {
         cur.set(cur.current + 1);
-        render();
+        updateStepView();
       } else {
         stopPlayback();
-        render();
+        updateStepView();
       }
     }, state.speedMs);
   }
@@ -414,7 +343,7 @@
           lineNo +
           '</span>' +
           '<span class="code-src">' +
-          escHtml(line) +
+          GGI1.UI.escHtml(line) +
           '</span>' +
           '</div>'
         );
@@ -425,7 +354,7 @@
       '<aside class="code-panel" aria-label="Synchronisierter C-Quellcode">' +
       '<div class="code-panel-head">' +
       '<span>' +
-      escHtml(title) +
+      GGI1.UI.escHtml(title) +
       '</span>' +
       '<span class="mono">Zeile ' +
       (activeLine || '–') +
@@ -451,19 +380,19 @@
       '" ' +
       (atStart ? 'disabled ' : '') +
       'aria-label="Zum ersten Schritt">' +
-      svgIcon('first', 'icon--sm') +
+      GGI1.UI.svgIcon('first', 'icon--sm') +
       '</button>' +
       '<button type="button" class="btn btn--sm btn--secondary" data-action="step-prev" data-lab="' +
       prefix +
       '" ' +
       (atStart ? 'disabled ' : '') +
       'aria-label="Vorheriger Schritt">' +
-      svgIcon('prev', 'icon--sm') +
+      GGI1.UI.svgIcon('prev', 'icon--sm') +
       ' Zurück</button>' +
-      '<button type="button" class="btn btn--sm btn--primary" data-action="step-play-toggle" data-lab="' +
+      '<button type="button" class="btn btn--sm btn--primary" id="lab-play-btn" data-action="step-play-toggle" data-lab="' +
       prefix +
       '">' +
-      svgIcon(state.isPlaying ? 'pause' : 'play', 'icon--sm') +
+      GGI1.UI.svgIcon(state.isPlaying ? 'pause' : 'play', 'icon--sm') +
       ' ' +
       (state.isPlaying ? 'Pause' : 'Abspielen') +
       '</button>' +
@@ -472,30 +401,30 @@
       '" ' +
       (atEnd ? 'disabled ' : '') +
       'aria-label="Nächster Schritt">Weiter ' +
-      svgIcon('next', 'icon--sm') +
+      GGI1.UI.svgIcon('next', 'icon--sm') +
       '</button>' +
       '<button type="button" class="btn btn--sm btn--secondary" data-action="step-last" data-lab="' +
       prefix +
       '" ' +
       (atEnd ? 'disabled ' : '') +
       'aria-label="Zum letzten Schritt">' +
-      svgIcon('last', 'icon--sm') +
+      GGI1.UI.svgIcon('last', 'icon--sm') +
       '</button>' +
       '<button type="button" class="btn btn--sm btn--ghost" data-action="step-reset" data-lab="' +
       prefix +
       '">' +
-      svgIcon('reset', 'icon--sm') +
+      GGI1.UI.svgIcon('reset', 'icon--sm') +
       ' Reset</button>' +
       '</div>' +
       '<div class="stepper-meta">' +
-      '<input type="range" class="stepper-slider" min="0" max="' +
+      '<input type="range" id="lab-step-slider" class="stepper-slider" min="0" max="' +
       maxIdx +
       '" value="' +
       stepIndex +
       '" data-action="step-scrub" data-lab="' +
       prefix +
       '" aria-label="Schritt auswählen">' +
-      '<span class="mono">Schritt ' +
+      '<span class="mono" id="lab-step-counter">Schritt ' +
       (stepIndex + 1) +
       ' / ' +
       totalSteps +
@@ -513,7 +442,7 @@
           '"' +
           (state.speedMs === opt.ms ? ' selected' : '') +
           '>' +
-          escHtml(opt.label) +
+          GGI1.UI.escHtml(opt.label) +
           '</option>'
       ).join('') +
       '</select>' +
@@ -526,13 +455,12 @@
    * Sub-Lab A: Quicksort (Kap. 7.2 · Hoare/Sedgewick)
    * ========================================================================= */
 
-  function renderQuicksortLab() {
+  function renderQuicksortDynamic() {
     const trace = state.qsTrace;
     const step = trace.steps[state.qsStep] || trace.steps[0];
     const fixedSet = new Set(step.fixedIndices || []);
     const swapSet = new Set(step.highlightSwap || []);
 
-    // Map each partition callNo to the step index where it returned k
     const callReturnStep = {};
     trace.steps.forEach((s, idx) => {
       if (s.returnedK !== null && s.returnedK !== undefined && s.callNo > 0) {
@@ -571,7 +499,7 @@
           badges.join('') +
           '</div>' +
           '<div class="array-cell-box">' +
-          escHtml(val) +
+          GGI1.UI.escHtml(val) +
           '</div>' +
           '<div class="array-cell-idx">[' +
           idx +
@@ -586,7 +514,6 @@
           .map((pc) => {
             const targetStep = callReturnStep[pc.callNo];
             const isCurrent = step.callNo === pc.callNo;
-            const isReached = targetStep !== undefined && state.qsStep >= targetStep;
             return (
               '<button type="button" class="partition-chip' +
               (isCurrent ? ' is-current' : '') +
@@ -605,116 +532,22 @@
               pc.callNo +
               ' → k=' +
               pc.returnedK +
-              (isReached ? '' : '') +
               '</button>'
             );
           })
           .join('')
       : '<span class="field-hint">Keine partition-Aufrufe erforderlich.</span>';
 
-    // Lomuto comparison summary
-    const rwthFirst = trace.partitionCalls.slice(0, 5);
-    const lomutoFirst = (state.qsLomuto ? state.qsLomuto.partitionCalls : []).slice(0, 5);
-    const rwthKList = rwthFirst.map((c) => c.returnedK).join(', ');
-    const lomutoKList = lomutoFirst.map((c) => c.returnedK).join(', ');
-    const diverges = rwthKList !== lomutoKList;
-
-    let lomutoDetailHtml = '';
-    if (state.qsShowLomuto) {
-      const renderCallRows = (calls, isRwth) =>
-        calls
-          .map(
-            (c) =>
-              '<tr>' +
-              '<td class="mono-cell">#' +
-              c.callNo +
-              '</td>' +
-              '<td class="mono-cell">[' +
-              c.l +
-              '..' +
-              c.r +
-              ']</td>' +
-              '<td class="mono-cell">' +
-              escHtml(c.pivotVal) +
-              '</td>' +
-              '<td class="mono-cell"><strong>k = ' +
-              c.returnedK +
-              '</strong></td>' +
-              '<td class="mono-cell">[' +
-              c.arrayAfter.join(', ') +
-              ']</td>' +
-              '</tr>'
-          )
-          .join('');
-
-      lomutoDetailHtml =
-        '<div class="compare-grid">' +
-        '<div class="well">' +
-        '<div class="filter-bar" style="margin-bottom:8px;">' +
-        '<span class="badge badge--ok">RWTH-Skript Kap. 7.2 (Hoare/Sedgewick)</span>' +
-        '<span class="mono" style="font-size:0.8rem;">k = ' +
-        escHtml(rwthKList || '–') +
-        '</span>' +
-        '</div>' +
-        '<div class="table-wrap"><table class="data-table"><thead><tr><th>Aufruf</th><th>Bereich</th><th>Pivot</th><th>k</th><th>Array danach</th></tr></thead><tbody>' +
-        renderCallRows(rwthFirst, true) +
-        '</tbody></table></div>' +
-        '</div>' +
-        '<div class="well">' +
-        '<div class="filter-bar" style="margin-bottom:8px;">' +
-        '<span class="badge badge--danger">Lehrbuch-Lomuto (FALSCH in Dynexite!)</span>' +
-        '<span class="mono" style="font-size:0.8rem;">k = ' +
-        escHtml(lomutoKList || '–') +
-        '</span>' +
-        '</div>' +
-        '<div class="table-wrap"><table class="data-table"><thead><tr><th>Aufruf</th><th>Bereich</th><th>Pivot</th><th>k</th><th>Array danach</th></tr></thead><tbody>' +
-        renderCallRows(lomutoFirst, false) +
-        '</tbody></table></div>' +
-        '</div>' +
-        '</div>';
-    }
-
-    return (
-      '<div class="sheet">' +
-      '<div class="sheet-header">' +
-      '<div>' +
-      '<h2>Quicksort (Skript Kap. 7.2 · Hoare/Sedgewick)</h2>' +
-      '<p class="sheet-subtitle">Pivot ist immer A[r]; i läuft von links (&le; v), j von r − 1 nach links (&ge; v); Rekursion immer zuerst links (l, k − 1).</p>' +
-      '</div>' +
-      '<div class="filter-bar">' +
-      '<button type="button" class="chip" data-action="qs-preset" data-preset="openforum">OpenForum-Falle [28,29,…,46]</button>' +
-      '<button type="button" class="chip" data-action="qs-preset" data-preset="kgue7">KGÜ 7.P.a [5,2,8,1,7]</button>' +
-      '<button type="button" class="chip" data-action="qs-preset" data-preset="random">' +
-      svgIcon('shuffle', 'icon--xs') +
-      ' Zufall (10)</button>' +
-      '</div>' +
-      '</div>' +
-      '<form class="lab-input-form" data-action="qs-apply-form">' +
-      '<div class="field" style="flex:1 1 280px;">' +
-      '<label class="field-label" for="qs-array-input">Eigenes Array (2–16 ganze Zahlen, kommagetrennt)</label>' +
-      '<input id="qs-array-input" name="array" type="text" class="text-input text-input--mono" value="' +
-      escHtml(state.qsInput) +
-      '" placeholder="z. B. 28, 29, 79, 71, 78, 44, 60, 62, 34, 87, 16, 46">' +
-      '</div>' +
-      '<button type="submit" class="btn btn--primary btn--sm">Übernehmen</button>' +
-      '</form>' +
-      (state.qsError
-        ? '<div class="error-banner" style="margin-top:10px;" role="alert">' +
-          svgIcon('alert', 'icon--sm') +
-          '<span>' +
-          escHtml(state.qsError) +
-          '</span></div>'
-        : '') +
-      '</div>' +
-      '<div class="lab-grid">' +
-      '<div class="lab-stage">' +
+    const stageHtml =
       '<div class="step-message">' +
       '<span>' +
-      escHtml(step.message) +
+      GGI1.UI.escHtml(step.message) +
       '</span>' +
       '<div class="lab-metrics">' +
       (step.callNo > 0 ? '<span class="badge badge--info">Aufruf #' + step.callNo + '</span>' : '') +
-      (step.pivotVal !== null ? '<span class="badge badge--neutral">Pivot v = ' + escHtml(step.pivotVal) + '</span>' : '') +
+      (step.pivotVal !== null
+        ? '<span class="badge badge--neutral">Pivot v = ' + GGI1.UI.escHtml(step.pivotVal) + '</span>'
+        : '') +
       '<span class="badge badge--neutral">Swaps: ' +
       trace.stats.swaps +
       '</span>' +
@@ -734,18 +567,130 @@
       '<div class="partition-log">' +
       partitionChipsHtml +
       '</div>' +
+      '</div>';
+
+    return {
+      stageHtml,
+      codeHtml: renderCodePanel('QuickSort_ausSkript.c · Kap. 7.2 (S. 208–209)', trace.codeLines, step.line)
+    };
+  }
+
+  function renderQuicksortLab() {
+    const trace = state.qsTrace;
+    const dyn = renderQuicksortDynamic();
+
+    // Lomuto comparison summary
+    const rwthFirst = trace.partitionCalls.slice(0, 5);
+    const lomutoFirst = (state.qsLomuto ? state.qsLomuto.partitionCalls : []).slice(0, 5);
+    const rwthKList = rwthFirst.map((c) => c.returnedK).join(', ');
+    const lomutoKList = lomutoFirst.map((c) => c.returnedK).join(', ');
+    const diverges = rwthKList !== lomutoKList;
+
+    let lomutoDetailHtml = '';
+    if (state.qsShowLomuto) {
+      const renderCallRows = (calls) =>
+        calls
+          .map(
+            (c) =>
+              '<tr>' +
+              '<td class="mono-cell">#' +
+              c.callNo +
+              '</td>' +
+              '<td class="mono-cell">[' +
+              c.l +
+              '..' +
+              c.r +
+              ']</td>' +
+              '<td class="mono-cell">' +
+              GGI1.UI.escHtml(c.pivotVal) +
+              '</td>' +
+              '<td class="mono-cell"><strong>k = ' +
+              c.returnedK +
+              '</strong></td>' +
+              '<td class="mono-cell">[' +
+              c.arrayAfter.join(', ') +
+              ']</td>' +
+              '</tr>'
+          )
+          .join('');
+
+      lomutoDetailHtml =
+        '<div class="compare-grid">' +
+        '<div class="well">' +
+        '<div class="filter-bar" style="margin-bottom:8px;">' +
+        '<span class="badge badge--ok">RWTH-Skript Kap. 7.2 (Hoare/Sedgewick)</span>' +
+        '<span class="mono" style="font-size:0.8rem;">k = ' +
+        GGI1.UI.escHtml(rwthKList || '–') +
+        '</span>' +
+        '</div>' +
+        '<div class="table-wrap"><table class="data-table"><thead><tr><th>Aufruf</th><th>Bereich</th><th>Pivot</th><th>k</th><th>Array danach</th></tr></thead><tbody>' +
+        renderCallRows(rwthFirst) +
+        '</tbody></table></div>' +
+        '</div>' +
+        '<div class="well">' +
+        '<div class="filter-bar" style="margin-bottom:8px;">' +
+        '<span class="badge badge--danger">Lehrbuch-Lomuto (FALSCH in Dynexite!)</span>' +
+        '<span class="mono" style="font-size:0.8rem;">k = ' +
+        GGI1.UI.escHtml(lomutoKList || '–') +
+        '</span>' +
+        '</div>' +
+        '<div class="table-wrap"><table class="data-table"><thead><tr><th>Aufruf</th><th>Bereich</th><th>Pivot</th><th>k</th><th>Array danach</th></tr></thead><tbody>' +
+        renderCallRows(lomutoFirst) +
+        '</tbody></table></div>' +
+        '</div>' +
+        '</div>';
+    }
+
+    return (
+      '<div class="sheet">' +
+      '<div class="sheet-header">' +
+      '<div>' +
+      '<h2>Quicksort (Skript Kap. 7.2 · Hoare/Sedgewick)</h2>' +
+      '<p class="sheet-subtitle">Pivot ist immer A[r]; i läuft von links (&le; v), j von r − 1 nach links (&ge; v); Rekursion immer zuerst links (l, k − 1).</p>' +
+      '</div>' +
+      '<div class="filter-bar">' +
+      '<button type="button" class="chip" data-action="qs-preset" data-preset="openforum">OpenForum-Falle [28,29,…,46]</button>' +
+      '<button type="button" class="chip" data-action="qs-preset" data-preset="kgue7">KGÜ 7.P.a [5,2,8,1,7]</button>' +
+      '<button type="button" class="chip" data-action="qs-preset" data-preset="random">' +
+      GGI1.UI.svgIcon('shuffle', 'icon--xs') +
+      ' Zufall (10)</button>' +
+      '</div>' +
+      '</div>' +
+      '<form class="lab-input-form" data-action="qs-apply-form">' +
+      '<div class="field" style="flex:1 1 280px;">' +
+      '<label class="field-label" for="qs-array-input">Eigenes Array (2–16 ganze Zahlen, kommagetrennt)</label>' +
+      '<input id="qs-array-input" name="array" type="text" class="text-input text-input--mono" value="' +
+      GGI1.UI.escHtml(state.qsInput) +
+      '" placeholder="z. B. 28, 29, 79, 71, 78, 44, 60, 62, 34, 87, 16, 46">' +
+      '</div>' +
+      '<button type="submit" class="btn btn--primary btn--sm">Übernehmen</button>' +
+      '</form>' +
+      (state.qsError
+        ? '<div class="error-banner" style="margin-top:10px;" role="alert">' +
+          GGI1.UI.svgIcon('alert', 'icon--sm') +
+          '<span>' +
+          GGI1.UI.escHtml(state.qsError) +
+          '</span></div>'
+        : '') +
+      '</div>' +
+      '<div class="lab-grid">' +
+      '<div class="lab-stage">' +
+      '<div id="lab-dynamic-stage" class="view-stack" style="gap:16px;">' +
+      dyn.stageHtml +
       '</div>' +
       renderStepperBar(state.qsStep, trace.steps.length, 'qs') +
       '</div>' +
-      renderCodePanel('QuickSort_ausSkript.c · Kap. 7.2 (S. 208–209)', trace.codeLines, step.line) +
+      '<div id="lab-dynamic-code">' +
+      dyn.codeHtml +
+      '</div>' +
       '</div>' +
       '<div class="callout-trap">' +
       '<div class="callout-trap-head">' +
       '<span class="callout-trap-title">' +
-      svgIcon('alert', 'icon--sm') +
+      GGI1.UI.svgIcon('alert', 'icon--sm') +
       ' Lomuto-Falle vs. RWTH-Skript: ' +
       (diverges
-        ? 'RWTH liefert k = [' + escHtml(rwthKList) + '], Lomuto liefert abweichend k = [' + escHtml(lomutoKList) + ']!'
+        ? 'RWTH liefert k = [' + GGI1.UI.escHtml(rwthKList) + '], Lomuto liefert abweichend k = [' + GGI1.UI.escHtml(lomutoKList) + ']!'
         : 'Vergleich der Partition-Aufrufe (RWTH vs. Lomuto)') +
       '</span>' +
       '<button type="button" class="btn btn--xs btn--secondary" data-action="qs-toggle-lomuto" aria-expanded="' +
@@ -753,7 +698,7 @@
       '">' +
       (state.qsShowLomuto ? 'Vergleich ausblenden' : 'Vergleich aufklappen') +
       ' ' +
-      svgIcon(state.qsShowLomuto ? 'chevron-up' : 'chevron-down', 'icon--xs') +
+      GGI1.UI.svgIcon(state.qsShowLomuto ? 'chevron-up' : 'chevron-down', 'icon--xs') +
       '</button>' +
       '</div>' +
       '<p>In Dynexite-Aufgaben („Welchen Wert gibt partition beim 3. Aufruf zurück?“) führt Lomuto zu falschen Teilfolgen und falschen k-Werten. Prüfe hier beide Spuren direkt nebeneinander.</p>' +
@@ -847,7 +792,7 @@
         '" y="' +
         p.y.toFixed(1) +
         '">' +
-        escHtml(arr[idx]) +
+        GGI1.UI.escHtml(arr[idx]) +
         '</text>' +
         '<text class="svg-node-meta" x="' +
         p.x.toFixed(1) +
@@ -879,7 +824,7 @@
     );
   }
 
-  function renderHeapsortLab() {
+  function renderHeapsortDynamic() {
     const trace = state.hsTrace;
     const step = trace.steps[state.hsStep] || trace.steps[0];
     const arr = step.array1Based || [];
@@ -894,7 +839,6 @@
       done: 'Abgeschlossen (absteigend sortiert)'
     };
 
-    // 1-indexed array cells with explicit A[0] unused + heap boundary divider
     const arrayParts = [];
     arrayParts.push(
       '<div class="array-cell array-cell--unused">' +
@@ -929,7 +873,7 @@
           ptrs.join('') +
           '</div>' +
           '<div class="array-cell-box">' +
-          escHtml(arr[idx]) +
+          GGI1.UI.escHtml(arr[idx]) +
           '</div>' +
           '<div class="array-cell-idx">A[' +
           idx +
@@ -942,47 +886,14 @@
       }
     }
 
-    return (
-      '<div class="sheet">' +
-      '<div class="sheet-header">' +
-      '<div>' +
-      '<h2>Min-Heapsort (Skript Kap. 7.3 · 1-indiziert)</h2>' +
-      '<p class="sheet-subtitle">A[0] bleibt unbenutzt. Kinder von k liegen bei 2k und 2k+1 (bei Gleichstand rechtes Kind 2k+1). Durch Tausch von A[1] ans Ende entsteht eine absteigende Sortierung.</p>' +
-      '</div>' +
-      '<div class="filter-bar">' +
-      '<button type="button" class="chip" data-action="hs-preset" data-preset="kgue7">KGÜ 7.P.a.2 [56,27,…,96]</button>' +
-      '<button type="button" class="chip" data-action="hs-preset" data-preset="small">Kurz [40,10,30,20,50,15]</button>' +
-      '<button type="button" class="chip" data-action="hs-preset" data-preset="random">' +
-      svgIcon('shuffle', 'icon--xs') +
-      ' Zufall (8)</button>' +
-      '</div>' +
-      '</div>' +
-      '<form class="lab-input-form" data-action="hs-apply-form">' +
-      '<div class="field" style="flex:1 1 280px;">' +
-      '<label class="field-label" for="hs-array-input">Eigenes Array A[1..N] (2–15 ganze Zahlen, kommagetrennt)</label>' +
-      '<input id="hs-array-input" name="array" type="text" class="text-input text-input--mono" value="' +
-      escHtml(state.hsInput) +
-      '" placeholder="z. B. 56, 27, 22, 95, 79, 45, 45, 96">' +
-      '</div>' +
-      '<button type="submit" class="btn btn--primary btn--sm">Übernehmen</button>' +
-      '</form>' +
-      (state.hsError
-        ? '<div class="error-banner" style="margin-top:10px;" role="alert">' +
-          svgIcon('alert', 'icon--sm') +
-          '<span>' +
-          escHtml(state.hsError) +
-          '</span></div>'
-        : '') +
-      '</div>' +
-      '<div class="lab-grid">' +
-      '<div class="lab-stage">' +
+    const stageHtml =
       '<div class="step-message">' +
       '<span>' +
-      escHtml(step.message) +
+      GGI1.UI.escHtml(step.message) +
       '</span>' +
       '<div class="lab-metrics">' +
       '<span class="badge badge--info">' +
-      escHtml(phaseLabelMap[step.phase] || step.phase) +
+      GGI1.UI.escHtml(phaseLabelMap[step.phase] || step.phase) +
       '</span>' +
       '<span class="badge badge--neutral">Heap-Größe: ' +
       step.heapSize +
@@ -997,10 +908,60 @@
       arrayParts.join('') +
       '</div>' +
       '</div>' +
-      renderHeapSvg(step) +
+      renderHeapSvg(step);
+
+    return {
+      stageHtml,
+      codeHtml: renderCodePanel('Min-Heapsort & sink() · Kap. 7.3 (S. 222–225)', trace.codeLines, step.line)
+    };
+  }
+
+  function renderHeapsortLab() {
+    const trace = state.hsTrace;
+    const dyn = renderHeapsortDynamic();
+
+    return (
+      '<div class="sheet">' +
+      '<div class="sheet-header">' +
+      '<div>' +
+      '<h2>Min-Heapsort (Skript Kap. 7.3 · 1-indiziert)</h2>' +
+      '<p class="sheet-subtitle">A[0] bleibt unbenutzt. Kinder von k liegen bei 2k und 2k+1 (bei Gleichstand rechtes Kind 2k+1). Durch Tausch von A[1] ans Ende entsteht eine absteigende Sortierung.</p>' +
+      '</div>' +
+      '<div class="filter-bar">' +
+      '<button type="button" class="chip" data-action="hs-preset" data-preset="kgue7">KGÜ 7.P.a.2 [56,27,…,96]</button>' +
+      '<button type="button" class="chip" data-action="hs-preset" data-preset="small">Kurz [40,10,30,20,50,15]</button>' +
+      '<button type="button" class="chip" data-action="hs-preset" data-preset="random">' +
+      GGI1.UI.svgIcon('shuffle', 'icon--xs') +
+      ' Zufall (8)</button>' +
+      '</div>' +
+      '</div>' +
+      '<form class="lab-input-form" data-action="hs-apply-form">' +
+      '<div class="field" style="flex:1 1 280px;">' +
+      '<label class="field-label" for="hs-array-input">Eigenes Array A[1..N] (2–15 ganze Zahlen, kommagetrennt)</label>' +
+      '<input id="hs-array-input" name="array" type="text" class="text-input text-input--mono" value="' +
+      GGI1.UI.escHtml(state.hsInput) +
+      '" placeholder="z. B. 56, 27, 22, 95, 79, 45, 45, 96">' +
+      '</div>' +
+      '<button type="submit" class="btn btn--primary btn--sm">Übernehmen</button>' +
+      '</form>' +
+      (state.hsError
+        ? '<div class="error-banner" style="margin-top:10px;" role="alert">' +
+          GGI1.UI.svgIcon('alert', 'icon--sm') +
+          '<span>' +
+          GGI1.UI.escHtml(state.hsError) +
+          '</span></div>'
+        : '') +
+      '</div>' +
+      '<div class="lab-grid">' +
+      '<div class="lab-stage">' +
+      '<div id="lab-dynamic-stage" class="view-stack" style="gap:16px;">' +
+      dyn.stageHtml +
+      '</div>' +
       renderStepperBar(state.hsStep, trace.steps.length, 'hs') +
       '</div>' +
-      renderCodePanel('Min-Heapsort & sink() · Kap. 7.3 (S. 222–225)', trace.codeLines, step.line) +
+      '<div id="lab-dynamic-code">' +
+      dyn.codeHtml +
+      '</div>' +
       '</div>'
     );
   }
@@ -1099,7 +1060,7 @@
           '" y="' +
           p.y.toFixed(1) +
           '">' +
-          escHtml(n.key) +
+          GGI1.UI.escHtml(n.key) +
           '</text>' +
           '<text class="svg-node-meta" x="' +
           p.x.toFixed(1) +
@@ -1128,7 +1089,7 @@
           '" y="' +
           p.y.toFixed(1) +
           '">' +
-          escHtml(n.key) +
+          GGI1.UI.escHtml(n.key) +
           '</text>' +
           '<text class="svg-node-meta" x="' +
           p.x.toFixed(1) +
@@ -1165,11 +1126,46 @@
     );
   }
 
-  function renderAvlLab() {
+  function renderAvlDynamic() {
     const trace = state.avlTrace;
     const step = trace.steps[state.avlStep] || trace.steps[0];
     const trav = step.traversals || { preorder: [], inorder: [], postorder: [] };
     const rotLabel = step.rotation ? ROTATION_LABELS[step.rotation] || step.rotation : null;
+
+    const stageHtml =
+      '<div class="step-message">' +
+      '<span>' +
+      GGI1.UI.escHtml(step.message) +
+      '</span>' +
+      '<div class="lab-metrics">' +
+      (rotLabel ? '<span class="badge badge--warn">' + GGI1.UI.escHtml(rotLabel) + '</span>' : '') +
+      (step.unbalancedKeys && step.unbalancedKeys.length > 0
+        ? '<span class="badge badge--danger">|bf| &ge; 2 bei: ' + GGI1.UI.escHtml(step.unbalancedKeys.join(', ')) + '</span>'
+        : '<span class="badge badge--ok">Alle Knoten ausgeglichen</span>') +
+      '</div>' +
+      '</div>' +
+      renderTreeSvg(step) +
+      '<div class="traversal-strip" aria-label="Traversierungen">' +
+      '<div class="traversal-row"><span class="traversal-label">Preorder (W-L-R)</span><span class="traversal-values">' +
+      GGI1.UI.escHtml(trav.preorder.join(' · ') || '–') +
+      '</span></div>' +
+      '<div class="traversal-row"><span class="traversal-label">Inorder (L-W-R)</span><span class="traversal-values">' +
+      GGI1.UI.escHtml(trav.inorder.join(' · ') || '–') +
+      '</span></div>' +
+      '<div class="traversal-row"><span class="traversal-label">Postorder (L-R-W)</span><span class="traversal-values">' +
+      GGI1.UI.escHtml(trav.postorder.join(' · ') || '–') +
+      '</span></div>' +
+      '</div>';
+
+    return {
+      stageHtml,
+      codeHtml: renderCodePanel('BST / AVL-Ausgleich · Kap. 9.4 (S. 357–364)', trace.codeLines, step.line)
+    };
+  }
+
+  function renderAvlLab() {
+    const trace = state.avlTrace;
+    const dyn = renderAvlDynamic();
 
     return (
       '<div class="sheet">' +
@@ -1200,47 +1196,29 @@
       '<div class="field" style="flex:1 1 280px;">' +
       '<label class="field-label" for="avl-keys-input">Eigene Schlüssel (Zahlen oder Wörter, kommagetrennt)</label>' +
       '<input id="avl-keys-input" name="keys" type="text" class="text-input text-input--mono" value="' +
-      escHtml(state.avlInput) +
+      GGI1.UI.escHtml(state.avlInput) +
       '" placeholder="z. B. JAN, FEB, MAR, APR, MAI, JUN oder 30, 15, 45, 10">' +
       '</div>' +
       '<button type="submit" class="btn btn--primary btn--sm">Baum aufbauen</button>' +
       '</form>' +
       (state.avlError
         ? '<div class="error-banner" style="margin-top:10px;" role="alert">' +
-          svgIcon('alert', 'icon--sm') +
+          GGI1.UI.svgIcon('alert', 'icon--sm') +
           '<span>' +
-          escHtml(state.avlError) +
+          GGI1.UI.escHtml(state.avlError) +
           '</span></div>'
         : '') +
       '</div>' +
       '<div class="lab-grid">' +
       '<div class="lab-stage">' +
-      '<div class="step-message">' +
-      '<span>' +
-      escHtml(step.message) +
-      '</span>' +
-      '<div class="lab-metrics">' +
-      (rotLabel ? '<span class="badge badge--warn">' + escHtml(rotLabel) + '</span>' : '') +
-      (step.unbalancedKeys && step.unbalancedKeys.length > 0
-        ? '<span class="badge badge--danger">|bf| &ge; 2 bei: ' + escHtml(step.unbalancedKeys.join(', ')) + '</span>'
-        : '<span class="badge badge--ok">Alle Knoten ausgeglichen</span>') +
-      '</div>' +
-      '</div>' +
-      renderTreeSvg(step) +
-      '<div class="traversal-strip" aria-label="Traversierungen">' +
-      '<div class="traversal-row"><span class="traversal-label">Preorder (W-L-R)</span><span class="traversal-values">' +
-      escHtml(trav.preorder.join(' · ') || '–') +
-      '</span></div>' +
-      '<div class="traversal-row"><span class="traversal-label">Inorder (L-W-R)</span><span class="traversal-values">' +
-      escHtml(trav.inorder.join(' · ') || '–') +
-      '</span></div>' +
-      '<div class="traversal-row"><span class="traversal-label">Postorder (L-R-W)</span><span class="traversal-values">' +
-      escHtml(trav.postorder.join(' · ') || '–') +
-      '</span></div>' +
+      '<div id="lab-dynamic-stage" class="view-stack" style="gap:16px;">' +
+      dyn.stageHtml +
       '</div>' +
       renderStepperBar(state.avlStep, trace.steps.length, 'avl') +
       '</div>' +
-      renderCodePanel('BST / AVL-Ausgleich · Kap. 9.4 (S. 357–364)', trace.codeLines, step.line) +
+      '<div id="lab-dynamic-code">' +
+      dyn.codeHtml +
+      '</div>' +
       '</div>'
     );
   }
@@ -1371,7 +1349,7 @@
         '" y="' +
         my.toFixed(1) +
         '">' +
-        escHtml(e.w) +
+        GGI1.UI.escHtml(e.w) +
         '</text>';
     });
 
@@ -1417,7 +1395,7 @@
         '" y="' +
         n.y +
         '">' +
-        escHtml(n.id) +
+        GGI1.UI.escHtml(n.id) +
         '</text>' +
         (subLabel
           ? '<text class="svg-node-meta" x="' +
@@ -1425,7 +1403,7 @@
             '" y="' +
             (n.y + 34) +
             '">' +
-            escHtml(subLabel) +
+            GGI1.UI.escHtml(subLabel) +
             '</text>'
           : '') +
         '</g>';
@@ -1488,16 +1466,16 @@
           return (
             '<tr>' +
             '<td class="mono-cell"><strong>' +
-            escHtml(n.id) +
+            GGI1.UI.escHtml(n.id) +
             '</strong></td>' +
             '<td>' +
             stateBadge +
             '</td>' +
             '<td class="mono-cell num-col">' +
-            (d === Infinity ? '∞' : escHtml(d)) +
+            (d === Infinity ? '∞' : GGI1.UI.escHtml(d)) +
             '</td>' +
             '<td class="mono-cell">' +
-            (p ? escHtml(p) + ' → ' + escHtml(n.id) : '–') +
+            (p ? GGI1.UI.escHtml(p) + ' → ' + GGI1.UI.escHtml(n.id) : '–') +
             '</td>' +
             '</tr>'
           );
@@ -1519,10 +1497,10 @@
         '<div class="traversal-row"><span class="traversal-label">' +
         structLabel +
         '</span><span class="traversal-values">[' +
-        escHtml((step.frontier || []).join(', ') || 'leer') +
+        GGI1.UI.escHtml((step.frontier || []).join(', ') || 'leer') +
         ']</span></div>' +
         '<div class="traversal-row"><span class="traversal-label">Besuchsfolge</span><span class="traversal-values">' +
-        escHtml((step.order || []).join(' → ') || '–') +
+        GGI1.UI.escHtml((step.order || []).join(' → ') || '–') +
         '</span></div>' +
         '</div>'
       );
@@ -1545,12 +1523,12 @@
           (isCur ? ' style="background:var(--accent-soft);"' : '') +
           '>' +
           '<td class="mono-cell">{' +
-          escHtml(e.u) +
+          GGI1.UI.escHtml(e.u) +
           ', ' +
-          escHtml(e.v) +
+          GGI1.UI.escHtml(e.v) +
           '}</td>' +
           '<td class="mono-cell num-col">' +
-          escHtml(e.w) +
+          GGI1.UI.escHtml(e.w) +
           '</td>' +
           '<td>' +
           status +
@@ -1568,7 +1546,7 @@
       Math.max(0, graph.nodes.length - 1) +
       '</span>' +
       '<span class="badge badge--info">Gesamtgewicht: ' +
-      escHtml(step.totalWeight) +
+      GGI1.UI.escHtml(step.totalWeight) +
       '</span>' +
       '</div>' +
       '<div class="table-wrap"><table class="data-table">' +
@@ -1579,7 +1557,7 @@
     );
   }
 
-  function renderGraphLab() {
+  function renderGraphDynamic() {
     const graph = getActiveGraph();
     const trace = state.graphTrace;
     const step = trace.steps[state.graphStep] || trace.steps[0];
@@ -1589,6 +1567,26 @@
       bfs: 'Breitensuche (BFS) · Kap. 10.4 (S. 308)',
       kruskal: 'Minimaler Spannbaum (Kruskal) · Kap. 10.5 (S. 313)'
     };
+
+    const stageHtml =
+      '<div class="step-message">' +
+      '<span>' +
+      GGI1.UI.escHtml(step.message) +
+      '</span>' +
+      '</div>' +
+      renderGraphSvg(graph, state.graphAlgo, step) +
+      renderGraphStateTable(graph, state.graphAlgo, step);
+
+    return {
+      stageHtml,
+      codeHtml: renderCodePanel(codeTitles[state.graphAlgo], trace.codeLines, step.line)
+    };
+  }
+
+  function renderGraphLab() {
+    const graph = getActiveGraph();
+    const trace = state.graphTrace;
+    const dyn = renderGraphDynamic();
 
     return (
       '<div class="sheet">' +
@@ -1611,7 +1609,7 @@
             '" data-action="graph-algo" data-algo="' +
             a.id +
             '">' +
-            escHtml(a.label) +
+            GGI1.UI.escHtml(a.label) +
             '</button>'
         )
         .join('') +
@@ -1632,7 +1630,7 @@
         ? '<option value="custom"' +
           (state.graphPresetKey === 'custom' ? ' selected' : '') +
           '>' +
-          escHtml(state.graphCustom.label || 'Übernommener Aufgaben-Graph') +
+          GGI1.UI.escHtml(state.graphCustom.label || 'Übernommener Aufgaben-Graph') +
           '</option>'
         : '') +
       '</select>' +
@@ -1645,11 +1643,11 @@
             .map(
               (n) =>
                 '<option value="' +
-                escHtml(n.id) +
+                GGI1.UI.escHtml(n.id) +
                 '"' +
                 (state.graphStartNode === n.id ? ' selected' : '') +
                 '>Knoten ' +
-                escHtml(n.id) +
+                GGI1.UI.escHtml(n.id) +
                 '</option>'
             )
             .join('') +
@@ -1661,16 +1659,14 @@
       '</div>' +
       '<div class="lab-grid">' +
       '<div class="lab-stage">' +
-      '<div class="step-message">' +
-      '<span>' +
-      escHtml(step.message) +
-      '</span>' +
+      '<div id="lab-dynamic-stage" class="view-stack" style="gap:16px;">' +
+      dyn.stageHtml +
       '</div>' +
-      renderGraphSvg(graph, state.graphAlgo, step) +
-      renderGraphStateTable(graph, state.graphAlgo, step) +
       renderStepperBar(state.graphStep, trace.steps.length, 'graph') +
       '</div>' +
-      renderCodePanel(codeTitles[state.graphAlgo], trace.codeLines, step.line) +
+      '<div id="lab-dynamic-code">' +
+      dyn.codeHtml +
+      '</div>' +
       '</div>'
     );
   }
@@ -1732,7 +1728,7 @@
       '<div class="field" style="flex:1 1 160px;">' +
       '<label class="field-label" for="bit-val-input">Wert A (Dez / 0xHex / 0bBin)</label>' +
       '<input id="bit-val-input" name="val" type="text" class="text-input text-input--mono" value="' +
-      escHtml(state.bitInputText) +
+      GGI1.UI.escHtml(state.bitInputText) +
       '">' +
       '</div>' +
       '<div class="field" style="width:92px;">' +
@@ -1750,9 +1746,9 @@
       '</form>' +
       (state.bitError
         ? '<div class="error-banner" style="margin-bottom:12px;" role="alert">' +
-          svgIcon('alert', 'icon--sm') +
+          GGI1.UI.svgIcon('alert', 'icon--sm') +
           '<span>' +
-          escHtml(state.bitError) +
+          GGI1.UI.escHtml(state.bitError) +
           '</span></div>'
         : '') +
       '<div class="bit-grid" role="group" aria-label="8-Bit-Register (anklickbare Bits)">' +
@@ -1766,14 +1762,14 @@
       info.unsigned +
       '</span></div>' +
       '<div class="bit-readout"><span class="bit-readout-label">Hex / Binär</span><span class="bit-readout-val">' +
-      escHtml(info.hex) +
+      GGI1.UI.escHtml(info.hex) +
       ' · ' +
-      escHtml(info.bin.slice(0, 4) + ' ' + info.bin.slice(4)) +
+      GGI1.UI.escHtml(info.bin.slice(0, 4) + ' ' + info.bin.slice(4)) +
       '</span></div>' +
       '<div class="bit-readout"><span class="bit-readout-label">2er-Komplement (~x + 1)</span><span class="bit-readout-val">' +
       info.twosComplement.signed +
       ' (' +
-      escHtml(info.twosComplement.hex) +
+      GGI1.UI.escHtml(info.twosComplement.hex) +
       ')' +
       (info.twosComplement.overflow ? ' · Überlauf!' : '') +
       '</span></div>' +
@@ -1788,14 +1784,14 @@
       '</span><span class="bit-readout-val">' +
       info.arithmeticRightShift.signed +
       ' (' +
-      escHtml(info.arithmeticRightShift.bin) +
+      GGI1.UI.escHtml(info.arithmeticRightShift.bin) +
       ')</span></div>' +
       '<div class="bit-readout" style="background:var(--surface);"><span class="bit-readout-label">Logisch: unsigned &gt;&gt;&gt; ' +
       info.shift +
       '</span><span class="bit-readout-val">' +
       info.logicalRightShift.unsigned +
       ' (' +
-      escHtml(info.logicalRightShift.bin) +
+      GGI1.UI.escHtml(info.logicalRightShift.bin) +
       ')</span></div>' +
       '<div class="bit-readout" style="background:var(--surface);"><span class="bit-readout-label">Linksshift: x &lt;&lt; ' +
       info.shift +
@@ -1804,7 +1800,7 @@
       ' / ' +
       info.leftShift.signed +
       ' (' +
-      escHtml(info.leftShift.bin) +
+      GGI1.UI.escHtml(info.leftShift.bin) +
       ')</span></div>' +
       '</div>' +
       '</div>' +
@@ -1819,9 +1815,9 @@
             '<button type="button" class="segmented-btn' +
             (state.bitOp === op ? ' is-active' : '') +
             '" data-action="bit-op" data-op="' +
-            escHtml(op) +
+            GGI1.UI.escHtml(op) +
             '">' +
-            escHtml(op) +
+            GGI1.UI.escHtml(op) +
             '</button>'
         )
         .join('') +
@@ -1830,7 +1826,7 @@
         ? '<form class="filter-bar" data-action="bit-b-form">' +
           '<label class="sr-only" for="bit-b-input">Maske B</label>' +
           '<input id="bit-b-input" name="valB" type="text" class="text-input text-input--mono" style="width:96px;min-height:34px;" value="' +
-          escHtml(state.bitValBText) +
+          GGI1.UI.escHtml(state.bitValBText) +
           '" title="Operand B / Maske (z. B. 0x0F)">' +
           '<button type="submit" class="btn btn--xs btn--secondary">OK</button>' +
           '</form>'
@@ -1839,23 +1835,23 @@
       '</div>' +
       '<div class="traversal-strip" style="background:var(--surface);border:1px solid var(--border);">' +
       '<div class="traversal-row"><span class="traversal-label">A (' +
-      escHtml(info.hex) +
+      GGI1.UI.escHtml(info.hex) +
       ')</span><span class="traversal-values">' +
-      escHtml(info.bin.slice(0, 4) + ' ' + info.bin.slice(4)) +
+      GGI1.UI.escHtml(info.bin.slice(0, 4) + ' ' + info.bin.slice(4)) +
       '</span></div>' +
       (state.bitOp !== '~'
         ? '<div class="traversal-row"><span class="traversal-label">B (' +
-          escHtml(info.operandB.hex) +
+          GGI1.UI.escHtml(info.operandB.hex) +
           ')</span><span class="traversal-values">' +
-          escHtml(info.operandB.bin.slice(0, 4) + ' ' + info.operandB.bin.slice(4)) +
+          GGI1.UI.escHtml(info.operandB.bin.slice(0, 4) + ' ' + info.operandB.bin.slice(4)) +
           '</span></div>'
         : '') +
       '<div class="traversal-row"><span class="traversal-label"><strong>' +
-      (state.bitOp === '~' ? '~A' : 'A ' + escHtml(state.bitOp) + ' B') +
+      (state.bitOp === '~' ? '~A' : 'A ' + GGI1.UI.escHtml(state.bitOp) + ' B') +
       '</strong></span><span class="traversal-values"><strong>' +
-      escHtml(info.bitwise.bin.slice(0, 4) + ' ' + info.bitwise.bin.slice(4)) +
+      GGI1.UI.escHtml(info.bitwise.bin.slice(0, 4) + ' ' + info.bitwise.bin.slice(4)) +
       '</strong> (' +
-      escHtml(info.bitwise.hex) +
+      GGI1.UI.escHtml(info.bitwise.hex) +
       ' · unsigned ' +
       info.bitwise.unsigned +
       ' · signed ' +
@@ -1866,6 +1862,68 @@
       '</section>';
 
     // Ringpuffer Queue (Kap. 8.3 · S. 259)
+    const rTrace = state.ringTrace;
+    const ringDyn = renderRingDynamic();
+
+    const ringSectionHtml =
+      '<section class="sheet" id="lab-ring-section">' +
+      '<div class="sheet-header">' +
+      '<div>' +
+      '<h2>Ringpuffer-Queue (Skript Kap. 8.3 · S. 259)</h2>' +
+      '<p class="sheet-subtitle">Array-Größe MAX = ' +
+      rTrace.maxSize +
+      ', Init: first = 0, last = 1. Maximale Belegung: MAX − 1 = ' +
+      rTrace.capacity +
+      ' Elemente (Slot first dient als Wächter).</p>' +
+      '</div>' +
+      '</div>' +
+      '<form class="ring-controls" style="margin-bottom:14px;" data-action="ring-put-form">' +
+      '<label class="sr-only" for="ring-put-input">Wert für Put</label>' +
+      '<input id="ring-put-input" name="val" type="text" class="text-input text-input--mono" style="width:90px;" maxlength="6" value="' +
+      GGI1.UI.escHtml(state.ringInputText) +
+      '" placeholder="Wert">' +
+      '<button type="submit" class="btn btn--primary btn--sm">' +
+      GGI1.UI.svgIcon('plus', 'icon--sm') +
+      ' Put(x)</button>' +
+      '<button type="button" class="btn btn--secondary btn--sm" data-action="ring-get">' +
+      GGI1.UI.svgIcon('minus', 'icon--sm') +
+      ' Get()</button>' +
+      '<button type="button" class="btn btn--secondary btn--sm" data-action="ring-demo">Skript-Demo (Wrap + Overflow)</button>' +
+      '<button type="button" class="btn btn--ghost btn--sm" data-action="ring-reset">' +
+      GGI1.UI.svgIcon('reset', 'icon--sm') +
+      ' Reset</button>' +
+      '</form>' +
+      '<div id="lab-ring-dynamic">' +
+      ringDyn.stageHtml +
+      '</div>' +
+      '<div class="stepper-bar" style="margin-top:14px;">' +
+      '<div class="stepper-controls">' +
+      '<button type="button" class="btn btn--xs btn--secondary" data-action="ring-step" data-delta="-1"' +
+      (state.ringStep <= 0 ? ' disabled' : '') +
+      '>' +
+      GGI1.UI.svgIcon('prev', 'icon--xs') +
+      ' Schritt zurück</button>' +
+      '<button type="button" class="btn btn--xs btn--secondary" data-action="ring-step" data-delta="1"' +
+      (state.ringStep >= rTrace.steps.length - 1 ? ' disabled' : '') +
+      '>Schritt vor ' +
+      GGI1.UI.svgIcon('next', 'icon--xs') +
+      '</button>' +
+      '</div>' +
+      '<span class="mono" id="lab-ring-counter" style="font-size:0.78rem;color:var(--text-muted);">Zustand ' +
+      (state.ringStep + 1) +
+      ' / ' +
+      rTrace.steps.length +
+      '</span>' +
+      '</div>' +
+      '<div id="lab-ring-code" style="margin-top:14px;">' +
+      ringDyn.codeHtml +
+      '</div>' +
+      '</section>';
+
+    return '<div class="split-grid split-grid--2">' + bitSectionHtml + ringSectionHtml + '</div>';
+  }
+
+  function renderRingDynamic() {
     const rTrace = state.ringTrace;
     const rStep = rTrace.steps[state.ringStep] || rTrace.steps[0];
     const activeSet = new Set(rStep.activeIndices || []);
@@ -1892,7 +1950,7 @@
           idx +
           ']</div>' +
           '<div class="ring-cell-val">' +
-          (isOcc ? escHtml(val) : '–') +
+          (isOcc ? GGI1.UI.escHtml(val) : '–') +
           '</div>' +
           '<div class="array-cell-ptrs">' +
           (ptrs.length ? ptrs.join('') : '<span class="array-cell-idx">' + (isOcc ? 'aktiv' : 'frei') + '</span>') +
@@ -1904,42 +1962,15 @@
 
     const isErr = rStep.status === 'overflow' || rStep.status === 'underflow';
 
-    const ringSectionHtml =
-      '<section class="sheet" id="lab-ring-section">' +
-      '<div class="sheet-header">' +
-      '<div>' +
-      '<h2>Ringpuffer-Queue (Skript Kap. 8.3 · S. 259)</h2>' +
-      '<p class="sheet-subtitle">Array-Größe MAX = ' +
-      rTrace.maxSize +
-      ', Init: first = 0, last = 1. Maximale Belegung: MAX − 1 = ' +
-      rTrace.capacity +
-      ' Elemente (Slot first dient als Wächter).</p>' +
-      '</div>' +
-      '</div>' +
-      '<form class="ring-controls" style="margin-bottom:14px;" data-action="ring-put-form">' +
-      '<label class="sr-only" for="ring-put-input">Wert für Put</label>' +
-      '<input id="ring-put-input" name="val" type="text" class="text-input text-input--mono" style="width:90px;" maxlength="6" value="' +
-      escHtml(state.ringInputText) +
-      '" placeholder="Wert">' +
-      '<button type="submit" class="btn btn--primary btn--sm">' +
-      svgIcon('plus', 'icon--sm') +
-      ' Put(x)</button>' +
-      '<button type="button" class="btn btn--secondary btn--sm" data-action="ring-get">' +
-      svgIcon('minus', 'icon--sm') +
-      ' Get()</button>' +
-      '<button type="button" class="btn btn--secondary btn--sm" data-action="ring-demo">Skript-Demo (Wrap + Overflow)</button>' +
-      '<button type="button" class="btn btn--ghost btn--sm" data-action="ring-reset">' +
-      svgIcon('reset', 'icon--sm') +
-      ' Reset</button>' +
-      '</form>' +
+    const stageHtml =
       (isErr
         ? '<div class="error-banner" style="margin-bottom:14px;" role="alert">' +
-          svgIcon('alert', 'icon--sm') +
+          GGI1.UI.svgIcon('alert', 'icon--sm') +
           '<span>' +
-          escHtml(rStep.message) +
+          GGI1.UI.escHtml(rStep.message) +
           '</span></div>'
         : '<div class="step-message" style="margin-bottom:14px;"><span>' +
-          escHtml(rStep.message) +
+          GGI1.UI.escHtml(rStep.message) +
           '</span></div>') +
       '<div class="lab-metrics" style="margin-bottom:12px;">' +
       '<span class="badge badge--info">first = ' +
@@ -1957,42 +1988,98 @@
       (rStep.isFull ? ' (VOLL)' : rStep.isEmpty ? ' (LEER)' : '') +
       '</span>' +
       (rStep.returned !== null
-        ? '<span class="badge badge--ok">Get() → ' + escHtml(rStep.returned) + '</span>'
+        ? '<span class="badge badge--ok">Get() → ' + GGI1.UI.escHtml(rStep.returned) + '</span>'
         : '') +
       '</div>' +
       '<div class="ring-grid" aria-label="Ringpuffer-Zellen">' +
       ringCellsHtml +
-      '</div>' +
-      '<div class="stepper-bar" style="margin-top:14px;">' +
-      '<div class="stepper-controls">' +
-      '<button type="button" class="btn btn--xs btn--secondary" data-action="ring-step" data-delta="-1"' +
-      (state.ringStep <= 0 ? ' disabled' : '') +
-      '>' +
-      svgIcon('prev', 'icon--xs') +
-      ' Schritt zurück</button>' +
-      '<button type="button" class="btn btn--xs btn--secondary" data-action="ring-step" data-delta="1"' +
-      (state.ringStep >= rTrace.steps.length - 1 ? ' disabled' : '') +
-      '>Schritt vor ' +
-      svgIcon('next', 'icon--xs') +
-      '</button>' +
-      '</div>' +
-      '<span class="mono" style="font-size:0.78rem;color:var(--text-muted);">Zustand ' +
-      (state.ringStep + 1) +
-      ' / ' +
-      rTrace.steps.length +
-      '</span>' +
-      '</div>' +
-      '<div style="margin-top:14px;">' +
-      renderCodePanel('Ringpuffer Queue · Kap. 8.3 (S. 259)', rTrace.codeLines, rStep.line) +
-      '</div>' +
-      '</section>';
+      '</div>';
 
-    return '<div class="split-grid split-grid--2">' + bitSectionHtml + ringSectionHtml + '</div>';
+    return {
+      stageHtml,
+      codeHtml: renderCodePanel('Ringpuffer Queue · Kap. 8.3 (S. 259)', rTrace.codeLines, rStep.line)
+    };
   }
 
   /* =========================================================================
-   * Main Render & Event Handling
+   * Focus-Preserving Partial Step Update & Main Render
    * ========================================================================= */
+
+  function updateStepView() {
+    if (!containerEl) return;
+
+    if (state.activeTab === 'bits_ring') {
+      const ringDynEl = containerEl.querySelector('#lab-ring-dynamic');
+      const ringCodeEl = containerEl.querySelector('#lab-ring-code');
+      if (!ringDynEl || !ringCodeEl) {
+        render();
+        return;
+      }
+      const dyn = renderRingDynamic();
+      ringDynEl.innerHTML = dyn.stageHtml;
+      ringCodeEl.innerHTML = dyn.codeHtml;
+      const total = state.ringTrace ? state.ringTrace.steps.length : 1;
+      const counter = containerEl.querySelector('#lab-ring-counter');
+      if (counter) {
+        counter.textContent = 'Zustand ' + (state.ringStep + 1) + ' / ' + total;
+      }
+      const prevBtn = containerEl.querySelector('[data-action="ring-step"][data-delta="-1"]');
+      const nextBtn = containerEl.querySelector('[data-action="ring-step"][data-delta="1"]');
+      if (prevBtn) prevBtn.disabled = state.ringStep <= 0;
+      if (nextBtn) nextBtn.disabled = state.ringStep >= total - 1;
+      return;
+    }
+
+    const stageEl = containerEl.querySelector('#lab-dynamic-stage');
+    const codeEl = containerEl.querySelector('#lab-dynamic-code');
+    if (!stageEl || !codeEl) {
+      render();
+      return;
+    }
+
+    let dyn = null;
+    if (state.activeTab === 'quicksort') dyn = renderQuicksortDynamic();
+    else if (state.activeTab === 'heapsort') dyn = renderHeapsortDynamic();
+    else if (state.activeTab === 'avl') dyn = renderAvlDynamic();
+    else if (state.activeTab === 'graph') dyn = renderGraphDynamic();
+    if (!dyn) {
+      render();
+      return;
+    }
+
+    stageEl.innerHTML = dyn.stageHtml;
+    codeEl.innerHTML = dyn.codeHtml;
+
+    const info = getCurrentStepInfo();
+    const maxIdx = Math.max(0, info.total - 1);
+    const atStart = info.current <= 0;
+    const atEnd = info.current >= maxIdx;
+
+    const slider = containerEl.querySelector('#lab-step-slider');
+    if (slider) {
+      slider.max = String(maxIdx);
+      slider.value = String(info.current);
+    }
+    const counter = containerEl.querySelector('#lab-step-counter');
+    if (counter) {
+      counter.textContent = 'Schritt ' + (info.current + 1) + ' / ' + info.total;
+    }
+    const playBtn = containerEl.querySelector('#lab-play-btn');
+    if (playBtn) {
+      playBtn.innerHTML =
+        GGI1.UI.svgIcon(state.isPlaying ? 'pause' : 'play', 'icon--sm') +
+        ' ' +
+        (state.isPlaying ? 'Pause' : 'Abspielen');
+    }
+    const firstBtn = containerEl.querySelector('[data-action="step-first"]');
+    const prevBtn = containerEl.querySelector('[data-action="step-prev"]');
+    const nextBtn = containerEl.querySelector('[data-action="step-next"]');
+    const lastBtn = containerEl.querySelector('[data-action="step-last"]');
+    if (firstBtn) firstBtn.disabled = atStart;
+    if (prevBtn) prevBtn.disabled = atStart;
+    if (nextBtn) nextBtn.disabled = atEnd;
+    if (lastBtn) lastBtn.disabled = atEnd;
+  }
 
   function render() {
     if (!containerEl) return;
@@ -2008,9 +2095,9 @@
           '" data-action="lab-tab" data-tab="' +
           t.id +
           '">' +
-          svgIcon(t.icon, 'icon--sm') +
+          GGI1.UI.svgIcon(t.icon, 'icon--sm') +
           '<span>' +
-          escHtml(t.label) +
+          GGI1.UI.escHtml(t.label) +
           '</span>' +
           '</button>'
       ).join('') +
@@ -2053,14 +2140,14 @@
         else if (action === 'step-prev') info.set(Math.max(0, info.current - 1));
         else if (action === 'step-next') info.set(Math.min(info.total - 1, info.current + 1));
         else if (action === 'step-last') info.set(info.total - 1);
-        render();
+        updateStepView();
         return;
       }
 
       if (action === 'step-play-toggle') {
         if (state.isPlaying) {
           stopPlayback();
-          render();
+          updateStepView();
         } else {
           startPlayback();
         }
@@ -2083,7 +2170,7 @@
         const sIdx = Number(btn.getAttribute('data-step'));
         if (!Number.isNaN(sIdx) && state.qsTrace) {
           state.qsStep = Math.max(0, Math.min(state.qsTrace.steps.length - 1, sIdx));
-          render();
+          updateStepView();
         }
         return;
       }
@@ -2211,7 +2298,7 @@
         const delta = Number(btn.getAttribute('data-delta')) || 0;
         if (state.ringTrace) {
           state.ringStep = Math.max(0, Math.min(state.ringTrace.steps.length - 1, state.ringStep + delta));
-          render();
+          updateStepView();
         }
         return;
       }
@@ -2363,7 +2450,7 @@
       const info = getCurrentStepInfo();
       if (!Number.isNaN(idx) && info.total > 0) {
         info.set(Math.max(0, Math.min(info.total - 1, idx)));
-        render();
+        updateStepView();
       }
     });
   }

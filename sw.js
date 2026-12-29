@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'ggi1-workbench-v1';
+const CACHE_NAME = 'ggi1-master-v2';
 
 const STATIC_ASSETS = [
   './',
@@ -8,12 +8,11 @@ const STATIC_ASSETS = [
   './styles/app.css',
   './manifest.webmanifest',
   './assets/icons/icon.svg',
-  './assets/fonts/public-sans-latin.woff2',
-  './assets/fonts/public-sans-latin-ext.woff2',
   './assets/fonts/jetbrains-mono-latin.woff2',
   './assets/fonts/jetbrains-mono-latin-ext.woff2',
   './data/syllabus.js',
   './data/cheatsheet.js',
+  './data/playlist.js',
   './data/quizzes.js',
   './js/algos.js',
   './js/store.js',
@@ -26,8 +25,7 @@ const STATIC_ASSETS = [
 function isCacheFirstPath(pathname) {
   return (
     pathname.includes('/assets/fonts/') ||
-    pathname.includes('/assets/icons/') ||
-    pathname.endsWith('/manifest.webmanifest')
+    pathname.includes('/assets/icons/')
   );
 }
 
