@@ -266,6 +266,10 @@
     };
   }
 
+  function prefersReducedMotion() {
+    return Boolean(global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
   function toast(message, variant) {
     const root = document.getElementById('toast-root');
     if (!root) return;
@@ -277,8 +281,11 @@
     el.innerHTML = GGI1.UI.svgIcon(iconName, 'icon--sm') + '<span>' + GGI1.UI.escHtml(message) + '</span>';
     root.appendChild(el);
     setTimeout(() => {
-      if (el.parentNode) el.parentNode.removeChild(el);
-    }, 3600);
+      el.classList.add('is-leaving');
+      setTimeout(() => {
+        if (el.parentNode) el.parentNode.removeChild(el);
+      }, 240);
+    }, 3400);
   }
 
   function playChime() {
@@ -2549,6 +2556,191 @@
   }
 
   /* =========================================================================
+   * Fluid Motion: Scroll-Edge Topbar, Sliding Tab Pill & Mobile Rubber-Banding
+   * ========================================================================= */
+
+  let topbarScrolledState = null;
+
+  function syncTopbarScrollState() {
+    const topbar = document.querySelector('.topbar');
+    if (!topbar) return;
+    const scrolled = (global.scrollY || 0) > 8;
+    if (scrolled !== topbarScrolledState) {
+      topbarScrolledState = scrolled;
+      topbar.classList.toggle('is-scrolled', scrolled);
+    }
+  }
+
+  function initScrollEdgeHeader() {
+    syncTopbarScrollState();
+    global.addEventListener('scroll', syncTopbarScrollState, { passive: true });
+  }
+
+  function updateTabIndicator(animate) {
+    const bar = document.getElementById('mobile-tab-bar');
+    const indicator = document.getElementById('tab-bar-indicator');
+    if (!bar || !indicator || bar.offsetParent === null) return;
+    const active = bar.querySelector('.tab-item.is-active');
+    if (!active) return;
+
+    const left = active.offsetLeft;
+    const width = active.offsetWidth;
+    if (width <= 0) return;
+
+    if (!animate) {
+      indicator.classList.add('is-instant');
+      indicator.style.width = width + 'px';
+      indicator.style.transform = 'translate3d(' + left + 'px, 0, 0)';
+      indicator.classList.add('is-ready');
+      void indicator.offsetWidth;
+      if (typeof global.requestAnimationFrame === 'function') {
+        global.requestAnimationFrame(() => indicator.classList.remove('is-instant'));
+      } else {
+        indicator.classList.remove('is-instant');
+      }
+      return;
+    }
+
+    indicator.classList.remove('is-instant');
+    indicator.style.width = width + 'px';
+    indicator.style.transform = 'translate3d(' + left + 'px, 0, 0)';
+    indicator.classList.add('is-ready');
+  }
+
+  function hasScrollableAncestor(target, dy) {
+    let node = target && target.nodeType === 1 ? target : null;
+    while (node && node !== document.body && node !== document.documentElement) {
+      const style = global.getComputedStyle(node);
+      const oy = style.overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && node.scrollHeight > node.clientHeight + 2) {
+        if (dy > 0 && node.scrollTop > 0) return true;
+        if (dy < 0 && node.scrollTop + node.clientHeight < node.scrollHeight - 2) return true;
+      }
+      node = node.parentElement;
+    }
+    return false;
+  }
+
+  function initMobileRubberBand() {
+    const canvas = document.getElementById('main-canvas');
+    if (!canvas) return;
+
+    let startX = 0;
+    let startY = 0;
+    let anchorY = 0;
+    let pulling = false;
+    let lockedOut = false;
+    let currentOffset = 0;
+    let settleTimer = null;
+
+    function clearCanvasTransform() {
+      if (settleTimer) {
+        clearTimeout(settleTimer);
+        settleTimer = null;
+      }
+      canvas.style.transition = '';
+      canvas.style.transform = '';
+      canvas.style.willChange = '';
+      currentOffset = 0;
+    }
+
+    document.addEventListener(
+      'touchstart',
+      (e) => {
+        if (prefersReducedMotion() || e.touches.length !== 1) return;
+        if (document.querySelector('dialog[open]')) return;
+        if (e.target && e.target.closest('input, textarea, select, [contenteditable]')) return;
+
+        if (settleTimer) {
+          clearCanvasTransform();
+        }
+        const t = e.touches[0];
+        startX = t.clientX;
+        startY = t.clientY;
+        anchorY = t.clientY;
+        pulling = false;
+        lockedOut = false;
+        currentOffset = 0;
+      },
+      { passive: true }
+    );
+
+    document.addEventListener(
+      'touchmove',
+      (e) => {
+        if (lockedOut || prefersReducedMotion() || e.touches.length !== 1) return;
+        if (document.querySelector('dialog[open]')) return;
+        const t = e.touches[0];
+        const dx = t.clientX - startX;
+        const dy = t.clientY - startY;
+
+        if (!pulling) {
+          if (Math.abs(dx) > Math.abs(dy) * 1.15 && Math.abs(dx) > 6) {
+            lockedOut = true;
+            return;
+          }
+          const scrollY = global.scrollY || 0;
+          const maxScroll = Math.max(0, document.documentElement.scrollHeight - global.innerHeight);
+          const atTop = scrollY <= 1;
+          const atBottom = scrollY >= maxScroll - 2;
+
+          if ((atTop && dy > 6) || (atBottom && dy < -6)) {
+            if (hasScrollableAncestor(e.target, dy)) {
+              lockedOut = true;
+              return;
+            }
+            pulling = true;
+            anchorY = t.clientY;
+          } else {
+            return;
+          }
+        }
+
+        const pullDy = t.clientY - anchorY;
+        const scrollY = global.scrollY || 0;
+        const maxScroll = Math.max(0, document.documentElement.scrollHeight - global.innerHeight);
+        if ((pullDy > 0 && scrollY > 1) || (pullDy < 0 && scrollY < maxScroll - 2) || Math.abs(pullDy) < 0.5) {
+          pulling = false;
+          clearCanvasTransform();
+          return;
+        }
+
+        if (e.cancelable) e.preventDefault();
+        const maxPull = pullDy < 0 ? 88 : 72;
+        const damped = Math.sign(pullDy) * (1 - 1 / (1 + (Math.abs(pullDy) * 0.62) / 145)) * maxPull;
+        canvas.style.willChange = 'transform';
+        canvas.style.transition = 'none';
+        canvas.style.transform = 'translate3d(0, ' + damped.toFixed(1) + 'px, 0)';
+        currentOffset = damped;
+      },
+      { passive: false }
+    );
+
+    function finishPull() {
+      if (!pulling && Math.abs(currentOffset) < 0.5) return;
+      pulling = false;
+      if (Math.abs(currentOffset) < 0.5) {
+        clearCanvasTransform();
+        return;
+      }
+      canvas.style.transition = 'transform 420ms cubic-bezier(0.22, 1.08, 0.36, 1)';
+      canvas.style.transform = 'translate3d(0, 0, 0)';
+      const onEnd = () => {
+        canvas.removeEventListener('transitionend', onEnd);
+        clearCanvasTransform();
+      };
+      canvas.addEventListener('transitionend', onEnd, { once: true });
+      settleTimer = setTimeout(() => {
+        canvas.removeEventListener('transitionend', onEnd);
+        clearCanvasTransform();
+      }, 460);
+    }
+
+    document.addEventListener('touchend', finishPull, { passive: true });
+    document.addEventListener('touchcancel', finishPull, { passive: true });
+  }
+
+  /* =========================================================================
    * Navigation & Deep-Link API (openTopic, openEpisode)
    * ========================================================================= */
 
@@ -2559,6 +2751,8 @@
       target = 'syllabus';
     }
     if (!VIEW_TITLES[target]) target = 'overview';
+
+    const didChange = uiState.activeView !== target;
 
     if (
       uiState.activeView === 'lab' &&
@@ -2586,6 +2780,8 @@
       else btn.removeAttribute('aria-current');
     });
 
+    updateTabIndicator(didChange);
+
     const titleEl = document.getElementById('topbar-title');
     if (titleEl) titleEl.textContent = VIEW_TITLES[target] || 'Übersicht';
 
@@ -2594,6 +2790,11 @@
     else if (target === 'syllabus') renderSyllabus();
     else if (target === 'lab' && GGI1.LAB) GGI1.LAB.render();
     else if (target === 'trainer' && GGI1.TRAINER) GGI1.TRAINER.render();
+
+    if (didChange) {
+      global.scrollTo(0, 0);
+      syncTopbarScrollState();
+    }
   }
 
   function openTopic(topicId) {
@@ -2637,12 +2838,21 @@
    * ========================================================================= */
 
   function bindGlobalEvents() {
-    // Desktop rail + mobile tab-bar nav items
+    // Desktop rail + mobile tab-bar nav items (tap active tab to smooth-scroll top)
     document.querySelectorAll('.rail-item[data-view], .tab-item[data-view]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        navigate(btn.getAttribute('data-view'));
+        const view = btn.getAttribute('data-view');
+        if (view === uiState.activeView) {
+          if ((global.scrollY || 0) > 12) {
+            global.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+          }
+          return;
+        }
+        navigate(view);
       });
     });
+
+    global.addEventListener('resize', () => updateTabIndicator(false), { passive: true });
 
     // Topbar utilities
     const themeToggle = document.getElementById('theme-toggle');
@@ -3224,7 +3434,14 @@
       GGI1.SYNC.initAutoSync();
     }
 
+    initScrollEdgeHeader();
+    initMobileRubberBand();
     navigate('overview');
+    if (typeof global.requestAnimationFrame === 'function') {
+      global.requestAnimationFrame(() => updateTabIndicator(false));
+    } else {
+      updateTabIndicator(false);
+    }
     registerServiceWorker();
   }
 
