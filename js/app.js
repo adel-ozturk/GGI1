@@ -319,34 +319,7 @@
       }
     });
 
-    const mistakePill = document.getElementById('mistake-pill');
-    if (mistakePill) {
-      mistakePill.classList.toggle('has-items', mistakesCount > 0);
-      const txt = mistakePill.querySelector('.util-pill-text');
-      if (txt) txt.textContent = 'Fehler-Queue: ' + mistakesCount;
-    }
-
     const settings = (storeState && storeState.settings) || {};
-    const pt1 = settings.pt1Date || '';
-    const pt2 = settings.pt2Date || '';
-    const pt1Days = daysUntil(pt1);
-    const countdownPill = document.getElementById('countdown-pill');
-    if (countdownPill) {
-      const txt = countdownPill.querySelector('.util-pill-text');
-      if (txt) {
-        if (!pt1 && !pt2) {
-          txt.textContent = 'Termin einstellen';
-        } else if (pt1Days !== null && pt1Days > 0) {
-          txt.textContent = '1. PT in ' + pt1Days + ' Tagen';
-        } else if (pt1Days === 0) {
-          txt.textContent = '1. PT heute!';
-        } else if (pt2) {
-          txt.textContent = '2. PT · ' + GGI1.UI.formatDeDate(pt2);
-        } else {
-          txt.textContent = '1. PT · ' + GGI1.UI.formatDeDate(pt1);
-        }
-      }
-    }
 
     // Theme toggle (System -> Hell -> Dunkel)
     const themePref =
@@ -480,9 +453,6 @@
           '<div class="spectrum-group" style="flex:' +
           Math.max(1, pm.total) +
           ' 1 0;">' +
-          '<div class="spectrum-group-cells">' +
-          cells +
-          '</div>' +
           '<div class="spectrum-group-label">' +
           '<strong>' +
           GGI1.UI.escHtml(mod.short) +
@@ -494,6 +464,9 @@
           ' sicher · ' +
           pm.pct +
           ' %</span>' +
+          '</div>' +
+          '<div class="spectrum-group-cells">' +
+          cells +
           '</div>' +
           '</div>'
         );
@@ -546,29 +519,29 @@
       : '<p class="field-hint">Alle kritischen Themen sind bereits klausursicher.</p>';
 
     const nextUpCardHtml =
-      '<section class="next-up-card" aria-label="Als Nächstes dran">' +
+      '<section class="next-up-card" aria-label="Als Nächstes im Video-Kurs">' +
       '<div class="next-up-body">' +
       (nextEp
-        ? '<span class="next-up-kicker">Als Nächstes im Video-Kurs · Episode ' +
+        ? '<h2 class="next-up-title">Weiter mit Episode ' +
           String(nextEp.num).padStart(2, '0') +
-          '</span>' +
-          '<h2 class="next-up-title">' +
+          ': ' +
           GGI1.UI.escHtml(nextEp.title) +
           '</h2>' +
           '<div class="next-up-meta">' +
           (nextEp.chapter ? '<span>' + GGI1.UI.escHtml(nextEp.chapter) + '</span>' : '') +
           (nextEp.duration ? '<span>· ' + GGI1.UI.escHtml(nextEp.duration) + '</span>' : '') +
           (nextEp.examPoints ? '<span>· ' + GGI1.UI.escHtml(formatExamPoints(nextEp.examPoints)) + '</span>' : '') +
-          '<span>· Kursstand ' +
+          '<span>· Kurs ' +
           metrics.epDone +
           '/' +
           metrics.epTotal +
           '</span>' +
           '</div>'
-        : '<span class="next-up-kicker">Video-Kurs abgeschlossen</span>' +
-          '<h2 class="next-up-title">Alle ' +
+        : '<h2 class="next-up-title">Video-Kurs abgeschlossen (' +
           metrics.epTotal +
-          ' Episoden gesehen</h2>' +
+          '/' +
+          metrics.epTotal +
+          ')</h2>' +
           '<div class="next-up-meta"><span>Wiederhole gezielt im Labor oder starte eine 90-Minuten-Simulation.</span></div>') +
       '</div>' +
       '<div class="next-up-actions">' +
@@ -679,39 +652,108 @@
         '</ul>'
       : '<p class="field-hint">Noch keine 90-Minuten-Simulation abgeschlossen.</p>';
 
+    const countdownLabel = !pt1 && !pt2
+      ? 'Klausurtermin eintragen'
+      : pt1Days !== null && pt1Days > 0
+        ? '1. PT in ' + pt1Days + ' Tagen · ' + GGI1.UI.formatDeDate(pt1)
+        : pt1Days === 0
+          ? '1. PT ist heute!'
+          : pt2
+            ? '2. PT · ' + GGI1.UI.formatDeDate(pt2)
+            : '1. PT · ' + GGI1.UI.formatDeDate(pt1);
+
+    const topicsSecurePct = metrics.total > 0 ? Math.round((metrics.s2 / metrics.total) * 100) : 0;
+    const kguePct = metrics.kgueAvailable > 0 ? Math.round((metrics.kgueDone / metrics.kgueAvailable) * 100) : 0;
+    const drillNumPct = metrics.drillTotal > 0 ? Math.round((metrics.drillCorrect / metrics.drillTotal) * 100) : 0;
+
     el.innerHTML =
       '<div class="view-stack">' +
-      '<section class="sheet" aria-label="Beherrschungs-Spektrum und Schnellstart">' +
-      '<div class="spectrum-header">' +
-      '<h2>Klausurbereitschaft · GGI 1</h2>' +
-      '<div class="spectrum-stat"><strong>' +
-      metrics.overallPct +
-      ' %</strong> Gesamtfortschritt</div>' +
+      '<section class="sheet hero-card" aria-label="Gesamtfortschritt und Klausurtermin">' +
+      '<div class="hero-top">' +
+      '<div class="hero-heading-group">' +
+      '<h2 class="hero-title">Klausurbereitschaft · GGI 1</h2>' +
+      '<button type="button" class="hero-countdown" data-action="open-sync" title="Klausurtermine bearbeiten">' +
+      GGI1.UI.svgIcon('calendar', 'icon--xs') +
+      '<span>' +
+      GGI1.UI.escHtml(countdownLabel) +
+      '</span>' +
+      '</button>' +
       '</div>' +
-      '<div class="readiness-hero">' +
-      '<div class="readiness-metric"><span class="readiness-metric-label">Video-Kurs</span><span class="readiness-metric-val">' +
+      '<div class="hero-pct-wrap">' +
+      '<span class="hero-pct">' +
+      metrics.overallPct +
+      ' %</span>' +
+      '<span class="hero-pct-label">Gesamtfortschritt</span>' +
+      '</div>' +
+      '</div>' +
+      '<div class="progress-bar progress-bar--hero" role="progressbar" aria-valuenow="' +
+      metrics.overallPct +
+      '" aria-valuemin="0" aria-valuemax="100" aria-label="Gesamtfortschritt ' +
+      metrics.overallPct +
+      ' Prozent">' +
+      '<div class="progress-fill progress-fill--info" style="width:' +
+      metrics.overallPct +
+      '%;"></div>' +
+      '</div>' +
+      '</section>' +
+      '<section class="readiness-hero" aria-label="Fortschritts-Kennzahlen">' +
+      '<div class="readiness-metric">' +
+      '<span class="readiness-metric-label">Video-Kurs</span>' +
+      '<span class="readiness-metric-val">' +
       metrics.epDone +
       ' / ' +
       metrics.epTotal +
-      '</span></div>' +
-      '<div class="readiness-metric"><span class="readiness-metric-label">Themen sicher</span><span class="readiness-metric-val">' +
+      '</span>' +
+      '<div class="kpi-bar"><div class="kpi-bar-fill kpi-bar-fill--accent" style="width:' +
+      metrics.epPct +
+      '%;"></div></div>' +
+      '</div>' +
+      '<div class="readiness-metric">' +
+      '<span class="readiness-metric-label">Themen sicher</span>' +
+      '<span class="readiness-metric-val">' +
       metrics.s2 +
       ' / ' +
       metrics.total +
-      '</span></div>' +
-      '<div class="readiness-metric"><span class="readiness-metric-label">KGÜ erledigt</span><span class="readiness-metric-val">' +
+      '</span>' +
+      '<div class="kpi-bar"><div class="kpi-bar-fill kpi-bar-fill--ok" style="width:' +
+      topicsSecurePct +
+      '%;"></div></div>' +
+      '</div>' +
+      '<div class="readiness-metric">' +
+      '<span class="readiness-metric-label">KGÜ erledigt</span>' +
+      '<span class="readiness-metric-val">' +
       metrics.kgueDone +
       ' / ' +
       metrics.kgueAvailable +
-      '</span></div>' +
-      '<div class="readiness-metric"><span class="readiness-metric-label">Drill-Quote</span><span class="readiness-metric-val">' +
+      '</span>' +
+      '<div class="kpi-bar"><div class="kpi-bar-fill kpi-bar-fill--ok" style="width:' +
+      kguePct +
+      '%;"></div></div>' +
+      '</div>' +
+      '<div class="readiness-metric">' +
+      '<span class="readiness-metric-label">Drill-Quote</span>' +
+      '<span class="readiness-metric-val">' +
       metrics.drillPct +
-      '</span></div>' +
+      '</span>' +
+      '<div class="kpi-bar"><div class="kpi-bar-fill kpi-bar-fill--accent" style="width:' +
+      drillNumPct +
+      '%;"></div></div>' +
+      '</div>' +
+      '</section>' +
+      '<section class="sheet" aria-label="Beherrschungs-Spektrum nach Modul">' +
+      '<div class="spectrum-header">' +
+      '<h2>Modul-Fortschritt</h2>' +
+      '<span class="spectrum-stat">' +
+      metrics.s2 +
+      ' von ' +
+      metrics.total +
+      ' sicher</span>' +
       '</div>' +
       '<div class="spectrum-ribbon" role="group" aria-label="Alle 30 Klausurthemen nach Modul und Lernstand">' +
       ribbonGroupsHtml +
       '</div>' +
       '<div class="spectrum-legend">' +
+      '<div class="spectrum-legend-grid">' +
       '<span class="spectrum-legend-item"><span class="spectrum-swatch spectrum-swatch--s0"></span> Offen (' +
       metrics.s0 +
       ')</span>' +
@@ -724,25 +766,58 @@
       '<span class="spectrum-legend-item"><span class="spectrum-swatch spectrum-swatch--flagged"></span> Markiert (' +
       metrics.flaggedCount +
       ')</span>' +
-      '<span class="spectrum-legend-item">Klick auf ein Segment springt direkt zum Thema.</span>' +
       '</div>' +
-      '<div class="action-bar" style="margin-top:16px;">' +
-      '<button type="button" id="primary-drill-btn" class="btn btn--primary" data-action="start-drill" data-cat="all">' +
+      '<p class="spectrum-hint">Tippe auf ein Segment, um direkt zum Thema zu springen.</p>' +
+      '</div>' +
+      '</section>' +
+      '<section class="quick-actions-section" aria-label="Schnellstart">' +
+      '<button type="button" id="primary-drill-btn" class="btn btn--primary btn--cta" data-action="start-drill" data-cat="all">' +
       GGI1.UI.svgIcon('target', 'icon--sm') +
       ' Dynexite-Drill starten</button>' +
-      '<button type="button" class="btn btn--secondary" data-action="start-exam">' +
+      '<div class="ios-list" role="group" aria-label="Weitere Trainingsmodi">' +
+      '<button type="button" class="ios-row" data-action="start-exam">' +
+      '<span class="ios-row-icon ios-row-icon--blue" aria-hidden="true">' +
       GGI1.UI.svgIcon('clock', 'icon--sm') +
-      ' 90-Min-Simulation</button>' +
-      '<button type="button" class="btn btn--secondary" data-action="open-qs-lab">' +
+      '</span>' +
+      '<span class="ios-row-body">' +
+      '<span class="ios-row-title">90-Min-Simulation</span>' +
+      '<span class="ios-row-sub">20 Aufgaben · Teil 1 &amp; Teil 2 (~90 P.)</span>' +
+      '</span>' +
+      '<span class="ios-row-chevron" aria-hidden="true">' +
+      GGI1.UI.svgIcon('chevron-right', 'icon--sm') +
+      '</span>' +
+      '</button>' +
+      '<button type="button" class="ios-row" data-action="open-qs-lab">' +
+      '<span class="ios-row-icon ios-row-icon--orange" aria-hidden="true">' +
       GGI1.UI.svgIcon('lab', 'icon--sm') +
-      ' Quicksort 7.2 Labor</button>' +
-      '<button type="button" class="btn ' +
-      (mistakeCount > 0 ? 'btn--danger' : 'btn--secondary') +
-      '" data-action="start-mistakes">' +
+      '</span>' +
+      '<span class="ios-row-body">' +
+      '<span class="ios-row-title">Quicksort 7.2 Labor</span>' +
+      '<span class="ios-row-sub">Hoare/Sedgewick-Spur vs. Lomuto-Falle</span>' +
+      '</span>' +
+      '<span class="ios-row-chevron" aria-hidden="true">' +
+      GGI1.UI.svgIcon('chevron-right', 'icon--sm') +
+      '</span>' +
+      '</button>' +
+      '<button type="button" class="ios-row" data-action="start-mistakes">' +
+      '<span class="ios-row-icon ' +
+      (mistakeCount > 0 ? 'ios-row-icon--red' : 'ios-row-icon--gray') +
+      '" aria-hidden="true">' +
       GGI1.UI.svgIcon('alert', 'icon--sm') +
-      ' Fehler-Queue (' +
-      mistakeCount +
-      ')</button>' +
+      '</span>' +
+      '<span class="ios-row-body">' +
+      '<span class="ios-row-title">Fehler-Queue</span>' +
+      '<span class="ios-row-sub">' +
+      (mistakeCount > 0 ? 'Offene Schwachstellen gezielt abarbeiten' : 'Aktuell keine offenen Fehler') +
+      '</span>' +
+      '</span>' +
+      (mistakeCount > 0
+        ? '<span class="ios-row-count">' + mistakeCount + '</span>'
+        : '') +
+      '<span class="ios-row-chevron" aria-hidden="true">' +
+      GGI1.UI.svgIcon('chevron-right', 'icon--sm') +
+      '</span>' +
+      '</button>' +
       '</div>' +
       '</section>' +
       nextUpCardHtml +
@@ -2570,29 +2645,6 @@
     });
 
     // Topbar utilities
-    const countdownPill = document.getElementById('countdown-pill');
-    if (countdownPill) {
-      countdownPill.addEventListener('click', () => {
-        const s = GGI1.STORE ? GGI1.STORE.getState().settings : {};
-        if (!s.pt1Date && !s.pt2Date) {
-          openSyncDialog();
-          return;
-        }
-        navigate('overview');
-        const triage = document.getElementById('overview-triage');
-        if (triage && typeof triage.scrollIntoView === 'function') {
-          triage.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        }
-      });
-    }
-
-    const mistakePill = document.getElementById('mistake-pill');
-    if (mistakePill) {
-      mistakePill.addEventListener('click', () => {
-        if (GGI1.TRAINER) GGI1.TRAINER.startMistakeQueue();
-      });
-    }
-
     const themeToggle = document.getElementById('theme-toggle');
     if (themeToggle) {
       themeToggle.addEventListener('click', () => {
