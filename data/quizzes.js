@@ -195,6 +195,7 @@
     if (usePreset) {
       const presets = [
         [28, 29, 79, 71, 78, 44, 60, 62, 34, 87, 16, 46],
+        [22, 47, 81, 89, 79, 93, 60, 80, 71, 8, 73, 59],
         [5, 2, 8, 1, 7],
         [42, 17, 83, 29, 61, 14, 73, 38, 55]
       ];
@@ -550,18 +551,129 @@
     };
   }
 
+  function genHeapsortAfterKSteps(rng) {
+    const ALGOS = getAlgos();
+    const usePreset = rng() < 0.3;
+    let heapArr;
+    let stepK;
+
+    if (usePreset) {
+      heapArr = [47, 71, 60, 79, 93, 89, 80, 81];
+      stepK = 3;
+    } else {
+      const raw = uniqueInts(rng, randInt(rng, 7, 8), 11, 97);
+      heapArr = ALGOS.heapsortTrace(raw).heapAfterBuild.slice();
+      stepK = pick(rng, [2, 3]);
+    }
+
+    const trace = ALGOS.heapsortTrace(heapArr);
+    const snap = trace.extractSnapshots[stepK - 1];
+    const expectedArr = snap.array;
+    const expectedStr = expectedArr.join(', ');
+    const stepTrace = trace.extractSnapshots
+      .slice(0, stepK)
+      .map((s) => `Schritt ${s.step}: [${s.array.slice(0, s.heapSize).join(', ')} | ${s.array.slice(s.heapSize).join(', ')}]`)
+      .join('\n');
+
+    return {
+      id: nextId('quicksort', 'hs_after_k'),
+      categoryId: 'quicksort',
+      moduleId: 'm3',
+      topicId: TOPIC_MAP.heapsort,
+      title: `Min-Heapsort (Kap. 7.3): Feld nach ${stepK} Extraktions-Schritten`,
+      type: 'text',
+      prompt: `Gegeben ist ein bereits gültiger 1-indizierter Min-Heap A[1..${heapArr.length}] (A[0] unbenutzt). Führe exakt ${stepK} Extraktions-Schritte des Min-Heapsorts (jeweils exchange(A[1], A[end]) und sink(A, 1, end - 1)) aus. Wie lautet das gesamte Feld A[1..${heapArr.length}] direkt nach Schritt ${stepK}?`,
+      code: `Min-Heap A[1..${heapArr.length}] = [${heapArr.join(', ')}]\nGesucht: gesamtes Feld A[1..${heapArr.length}] nach Schritt ${stepK}`,
+      options: null,
+      placeholder: 'Werte mit Komma oder Leerzeichen',
+      expected: expectedStr,
+      expectedIndex: null,
+      acceptedFormats: [expectedArr.join(' ')],
+      explanation: `Min-Heapsort Extraktions-Spur (Skript Kap. 7.3 — Minimum A[1] wandert nach hinten, Gleichstand bei Kindern wählt rechts):\n${stepTrace}\nGesamtes Feld nach Schritt ${stepK}: [${expectedStr}].`,
+      scriptRef: 'Skript Kap. 7.3 · S. 215–226 (Probeklausur G1)',
+      points: 4,
+      labPreset: { lab: 'heapsort', data: { array: heapArr } }
+    };
+  }
+
+  function genCountingSortQuestion(rng) {
+    const samples = [
+      { letters: ['a', 'b', 'a', 'c', 'a', 'e', 'f', 'a'], m: 6 },
+      { letters: ['c', 'a', 'd', 'a', 'b', 'c', 'a'], m: 4 },
+      { letters: ['b', 'e', 'a', 'b', 'd', 'a', 'b'], m: 5 }
+    ];
+    const s = pick(rng, samples);
+    const counts = Array(s.m + 1).fill(0);
+    s.letters.forEach((ch) => {
+      const idx = ch.charCodeAt(0) - 97 + 1;
+      if (idx >= 1 && idx <= s.m) counts[idx]++;
+    });
+    const prefix = counts.slice();
+    for (let i = 1; i < prefix.length; i++) prefix[i] += prefix[i - 1];
+    const askPrefix = rng() < 0.55;
+
+    if (askPrefix) {
+      const targetIdx = randInt(rng, 2, s.m - 1);
+      const targetChar = String.fromCharCode(97 + targetIdx - 1);
+      return {
+        id: nextId('quicksort', 'counting_sort'),
+        categoryId: 'quicksort',
+        moduleId: 'm3',
+        topicId: TOPIC_MAP.complexity_lower,
+        title: `Counting Sort (Schlüsselindiziertes Zählen): Präfixsumme C[${targetIdx}]`,
+        type: 'number',
+        prompt: `Beim schlüsselindizierten Zählen (Counting Sort) werden die Zeichen A = {'${s.letters.join("', '")}'} zuerst über C[A[i] - 'a' + 1]++ gezählt und danach per for (i = 1; i <= ${s.m}; i++) C[i] += C[i - 1]; aufsummiert. Welchen Wert besitzt C[${targetIdx}] (Startposition im Zielarray B für den auf '${targetChar}' folgenden Schlüssel)?`,
+        code: `A = {'${s.letters.join("', '")}'}   (m = ${s.m})\n// 1. Zählen: C[A[i] - 'a' + 1]++\n// 2. Präfixsumme: C[i] += C[i - 1]`,
+        options: null,
+        placeholder: 'Ganze Zahl eingeben',
+        expected: String(prefix[targetIdx]),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `Häufigkeiten vor Aufsummierung: C[0..${s.m}] = [${counts.join(', ')}].\nPräfixsummen nach C[i] += C[i - 1]: C[0..${s.m}] = [${prefix.join(', ')}].\nDamit gilt C[${targetIdx}] = ${prefix[targetIdx]} (Laufzeit O(n + m), stabil, nicht vergleichsbasiert).`,
+        scriptRef: 'Skript Kap. 7.3 · S. 227–228 (Zusatz Counting Sort)',
+        points: 3,
+        labPreset: null
+      };
+    }
+
+    return buildMcQuestion(
+      {
+        id: nextId('quicksort', 'counting_sort_mc'),
+        categoryId: 'quicksort',
+        moduleId: 'm3',
+        topicId: TOPIC_MAP.complexity_lower,
+        title: 'Counting Sort: Laufzeit & Voraussetzungen',
+        prompt: 'Wann ist schlüsselindiziertes Zählen (Counting Sort) für n Elemente mit m möglichen Schlüsselwerten effizienter als vergleichsbasierte O(n log n)-Verfahren?',
+        code: `Laufzeit: O(n + m),   Speicher: O(n + m)`,
+        explanation: 'Counting Sort arbeitet nicht vergleichsbasiert in O(n + m) und ist stabil, lohnt sich aber nur bei kleinem, bekanntem diskreten Schlüsselbereich m (z. B. Postleitzahlen oder Buchstaben). Für 20-stellige Namen (m ≈ 26²⁰) ist m viel zu groß.',
+        scriptRef: 'Skript Kap. 7.3 · S. 227–228 (Zusatz Counting Sort)',
+        points: 2,
+        labPreset: null
+      },
+      'Wenn der diskrete Schlüsselbereich m klein bzw. O(n) ist (z. B. Buchstaben oder kleine Ganzzahlen)',
+      [
+        'Für beliebige Gleitkommazahlen (double) ohne Kenntnis des Wertebereichs',
+        'Immer, weil Counting Sort in-place mit O(1) Zusatzspeicher läuft',
+        'Nur wenn die Eingabe bereits vollständig sortiert vorliegt'
+      ],
+      rng
+    );
+  }
+
   function generateQuicksortCategory(rng, forcedSub) {
     const fns = [
       genQuicksortPartitionK,
       genQuicksortArrayAfterFirst,
       genQuicksortVsLomutoMc,
       genHeapsortBuildHeap,
+      genHeapsortAfterKSteps,
       genHeapsortOrderAndExtract,
       genHeapPropertyClassifier,
-      genInsertionSortStep
+      genInsertionSortStep,
+      genCountingSortQuestion
     ];
     if (forcedSub === 'qs') return pick(rng, fns.slice(0, 3))(rng);
-    if (forcedSub === 'hs') return pick(rng, fns.slice(3, 6))(rng);
+    if (forcedSub === 'hs') return pick(rng, fns.slice(3, 7))(rng);
     return pick(rng, fns)(rng);
   }
 
@@ -719,7 +831,7 @@
         moduleId: 'm3',
         topicId: TOPIC_MAP.binsearch,
         title: `Binäre Suche: Worst-Case bei N = ${n}`,
-        prompt: `Ein sortiertes Feld enthält genau N = ${n} Elemente. Wie viele Schleifendurchläufe (= Vergleiche) benötigt binaersuch (Skript Kap. 6.2 / KGÜ 6.P.c) im Worst Case (gesuchter Schlüssel ist größer als alle Feldelemente)?`,
+        prompt: `Ein sortiertes Feld enthält genau N = ${n} Elemente. Wie viele Schleifendurchläufe (= Vergleiche) benötigt binaersuch (Skript Kap. 6.4 / KGÜ 6.P.c) im Worst Case (gesuchter Schlüssel ist größer als alle Feldelemente)?`,
         code: `N = ${n},  while (r >= l) { zaehler++; k = (l + r) / 2; ... }`,
         explanation: `Bei jedem Durchlauf wird der Suchbereich mindestens halbiert. Für N = ${n} gilt im Worst Case (nicht vorhanden, stets rechte Hälfte): floor(log₂(${n})) + 1 = ${Math.floor(Math.log2(n))} + 1 = ${exactMax} Durchläufe.`,
         scriptRef: 'Skript Kap. 6.4 · S. 180–188',
@@ -1032,13 +1144,212 @@
     );
   }
 
-  function generatePointersMemoryCategory(rng) {
+  function genCallStackTrace(rng) {
+    const scenarios = [
+      {
+        code:
+          'void f3() { /* <-- HIER */ }\n' +
+          'void f2() { f3(); }\n' +
+          'void f1() { /* kurz */ }\n' +
+          'void f0() { f1(); f2(); }\n' +
+          'int main() { f0(); return 0; }',
+        target: 'f3',
+        stack: ['main', 'f0', 'f2', 'f3'],
+        maxDepth: 4,
+        why: 'main ruft f0 auf; f0 ruft zuerst f1 auf (f1 kehrt vollständig zurück und wird vom Stack entfernt!), danach ruft f0 -> f2 -> f3 auf.'
+      },
+      {
+        code:
+          'void fD() { /* <-- HIER */ }\n' +
+          'void fC() { fD(); }\n' +
+          'void fB() { /* fertig */ }\n' +
+          'void fA() { fB(); fC(); }\n' +
+          'int main() { fB(); fA(); return 0; }',
+        target: 'fD',
+        stack: ['main', 'fA', 'fC', 'fD'],
+        maxDepth: 4,
+        why: 'Das erste fB() in main und das fB() in fA sind bereits zurückgekehrt (Stack-Frames abgebaut). Aktiv beim Eintritt in fD: main, fA, fC, fD.'
+      },
+      {
+        code:
+          'void helper() { /* <-- HIER */ }\n' +
+          'void parse()  { helper(); }\n' +
+          'void init()   { }\n' +
+          'int main() { init(); parse(); return 0; }',
+        target: 'helper',
+        stack: ['main', 'parse', 'helper'],
+        maxDepth: 3,
+        why: 'init() ist bereits beendet (LIFO-Pop). Während helper() läuft, liegen genau main, parse, helper auf dem Laufzeit-Stack.'
+      }
+    ];
+    const sc = pick(rng, scenarios);
+    const askDepth = rng() < 0.35;
+
+    if (askDepth) {
+      return {
+        id: nextId('pointers_memory', 'call_stack_depth'),
+        categoryId: 'pointers_memory',
+        moduleId: 'm1',
+        topicId: TOPIC_MAP.scope_ref,
+        title: 'Laufzeit-Stack (Call-Stack): Maximale Stack-Tiefe',
+        type: 'number',
+        prompt: 'Wie viele Stack-Frames (inkl. main) liegen während der Programmausführung MAXIMAL gleichzeitig auf dem Laufzeit-Stack?',
+        code: sc.code,
+        options: null,
+        placeholder: 'Ganze Zahl eingeben',
+        expected: String(sc.maxDepth),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `${sc.why} Maximale gleichzeitige Tiefe: ${sc.maxDepth} Frames (${sc.stack.join(' -> ')}).`,
+        scriptRef: 'Skript Kap. 4.1 & 8.2 · S. 104–110 (Probeklausur G1)',
+        points: 2,
+        labPreset: null
+      };
+    }
+
+    const expectedStr = sc.stack.join(', ');
+    return {
+      id: nextId('pointers_memory', 'call_stack'),
+      categoryId: 'pointers_memory',
+      moduleId: 'm1',
+      topicId: TOPIC_MAP.scope_ref,
+      title: `Laufzeit-Stack (Call-Stack): Aktive Frames bei ${sc.target}()`,
+      type: 'text',
+      prompt: `Welche Funktionen liegen von unten (main) nach oben auf dem Laufzeit-Stack, wenn die Ausführung an der Markierung in ${sc.target}() steht?`,
+      code: sc.code,
+      options: null,
+      placeholder: 'Funktionsnamen mit Komma oder Leerzeichen',
+      expected: expectedStr,
+      expectedIndex: null,
+      acceptedFormats: [sc.stack.join(' '), sc.stack.join(' -> ')],
+      explanation: `${sc.why}\nAktiver Call-Stack (unten → oben): ${expectedStr}.`,
+      scriptRef: 'Skript Kap. 4.1 & 8.2 · S. 104–110 (Probeklausur G1)',
+      points: 2,
+      labPreset: null
+    };
+  }
+
+  function genMemoryLayoutStackHeap(rng) {
+    const bank = [
+      {
+        tag: 'mem_segments',
+        title: 'Speicherabbild (KGÜ 10.P.b): Stack vs. Heap vs. Static Storage',
+        prompt: 'Gegeben sind eine globale Variable `struct list parteiList;`, eine lokale Zeigervariable `struct node *np;` in einer Funktion und der per `np = malloc(sizeof(struct node));` angeforderte Block. In welchen Speicherbereichen liegen diese drei Objekte?',
+        code:
+          'struct list parteiList; // global\n' +
+          'void createNode() {\n' +
+          '    struct node *np = malloc(sizeof(struct node));\n' +
+          '}',
+        correct: 'parteiList im Static Storage, der Zeiger np auf dem Stack, der malloc-Block auf dem Heap',
+        distractors: [
+          'parteiList auf dem Stack, np auf dem Heap, der malloc-Block im Static Storage',
+          'Alle drei liegen auf dem Heap, weil struct node dynamisch erzeugt wurde',
+          'parteiList und np liegen im Static Storage, nur np->next auf dem Heap'
+        ],
+        explanation: 'Globale und static-Variablen liegen im Static Storage. Lokale Variablen (auch Zeigervariablen selbst!) liegen im Stack-Frame der Funktion. Nur der über malloc/new reservierte Zielspeicher liegt auf dem Heap.',
+        scriptRef: 'Skript Kap. 3.3 & 4.1 · KGÜ 10.V.b / 10.P.b'
+      },
+      {
+        tag: 'mem_double_ptr',
+        title: 'Speicherabbild (KGÜ 10.V.b): Doppelzeiger auf Heap-Zeiger',
+        prompt: 'Im Speicherabbild liegt `a = 5` auf dem Stack, `pc` zeigt auf einen per `malloc` erzeugten Heap-`int` mit Wert `0`, und `ppc` zeigt auf die Stack-Variable `pc`. Welcher C-Code erzeugt genau dieses Speicherabbild?',
+        code: 'Stack: a=5, pa=&a, pc=HeapAddr, ppc=&pc\nHeap : *pc = 0',
+        correct: 'int a = 2; int *pa = &a; *pa = 5; int *pc = malloc(sizeof(int)); *pc = 0; int **ppc = &pc;',
+        distractors: [
+          'int a = 2; int *pa = malloc(sizeof(int)); *pa = 5; int *pc = &a; int **ppc = &pa;',
+          'int a = 5; int *pc = &a; int **ppc = malloc(sizeof(int)); *ppc = pc;',
+          'int a = 5; int *pa = &a; int *pc = NULL; int **ppc = &a;'
+        ],
+        explanation: 'Nur in der ersten Variante wird a über *pa = 5 auf dem Stack gesetzt, pc erhält einen Heap-Block von malloc mit *pc = 0, und ppc speichert die Adresse &pc des Stack-Zeigers.',
+        scriptRef: 'Skript Kap. 3.3 · KGÜ 10.V.b'
+      }
+    ];
+    const item = pick(rng, bank);
+    return buildMcQuestion(
+      {
+        id: nextId('pointers_memory', item.tag),
+        categoryId: 'pointers_memory',
+        moduleId: 'm1',
+        topicId: TOPIC_MAP.pointers,
+        title: item.title,
+        prompt: item.prompt,
+        code: item.code,
+        explanation: item.explanation,
+        scriptRef: item.scriptRef,
+        points: 3,
+        labPreset: null
+      },
+      item.correct,
+      item.distractors,
+      rng
+    );
+  }
+
+  function genCharArrayVsPtrTable(rng) {
+    const rows = pick(rng, [3, 4, 5]);
+    const cols = pick(rng, [16, 20]);
+    const askSize = rng() < 0.55;
+
+    if (askSize) {
+      const expected = `${rows * cols} ${rows * 8}`;
+      return {
+        id: nextId('pointers_memory', 'char_table_sizeof'),
+        categoryId: 'pointers_memory',
+        moduleId: 'm1',
+        topicId: TOPIC_MAP.arrays_sizeof,
+        title: 'Stringtabellen: `char a[][N]` vs. `char *b[]` (`sizeof` auf 64-Bit)',
+        type: 'text',
+        prompt: `Auf einem 64-Bit-System gilt sizeof(char) == 1 und sizeof(char*) == 8. Welche zwei Byte-Größen gibt das Programm für sizeof(a) und sizeof(b) aus?`,
+        code: `char a[${rows}][${cols}] = { "C", "C++", "RWTH" };\nchar *b[${rows}]     = { "C", "C++", "RWTH" };\nprintf("%zu %zu", sizeof(a), sizeof(b));`,
+        options: null,
+        placeholder: 'Zwei Zahlen mit Leerzeichen',
+        expected,
+        expectedIndex: null,
+        acceptedFormats: [`${rows * cols}, ${rows * 8}`],
+        explanation: `a ist ein echtes 2D-char-Array mit ${rows} × ${cols} = ${rows * cols} Bytes. b ist ein Array aus ${rows} Zeigern auf String-Literale → ${rows} × sizeof(char*) = ${rows} × 8 = ${rows * 8} Bytes.`,
+        scriptRef: 'Skript Kap. 5.1 · S. 123–128 (Verständnisfragen)',
+        points: 3,
+        labPreset: null
+      };
+    }
+
+    return buildMcQuestion(
+      {
+        id: nextId('pointers_memory', 'char_table_ro'),
+        categoryId: 'pointers_memory',
+        moduleId: 'm1',
+        topicId: TOPIC_MAP.arrays_sizeof,
+        title: 'Stringtabellen: Schreibzugriff & Tausch bei `char *b[]`',
+        prompt: 'Gegeben sind `char a[2][20] = {"Hallo", "Welt"};` und `char *b[2] = {"Hallo", "Welt"};`. Welche Aussage ist korrekt?',
+        code: 'char a[2][20] = {"Hallo", "Welt"};\nchar *b[2]    = {"Hallo", "Welt"};',
+        explanation: 'a enthält schreibbare Kopien im 2D-Array; b enthält Zeiger auf Read-Only-Stringliterale (Änderung über b[0][0] = ... ist undefiniertes Verhalten!). Dafür lassen sich Einträge in b in O(1) durch Zeigertausch vertauschen, während a strcpy benötigt.',
+        scriptRef: 'Skript Kap. 5.1 · S. 123–128 (Verständnisfragen)',
+        points: 2,
+        labPreset: null
+      },
+      'a[0][0] = \'h\' ist erlaubt; b[0][0] = \'h\' ist undefiniert (Read-Only-Literal), aber Zeiger b[0] und b[1] lassen sich in O(1) tauschen',
+      [
+        'b[0][0] = \'h\' ist erlaubt; a[0][0] = \'h\' erzeugt einen Compilerfehler',
+        'sizeof(a) und sizeof(b) sind immer identisch',
+        'a[0] = a[1]; tauscht die beiden Zeilen von a in O(1)'
+      ],
+      rng
+    );
+  }
+
+  function generatePointersMemoryCategory(rng, forcedSub) {
+    if (forcedSub === 'stack_mem') {
+      return pick(rng, [genCallStackTrace, genMemoryLayoutStackHeap, genCharArrayVsPtrTable])(rng);
+    }
     return pick(rng, [
       genPointerArithmeticValue,
       genSizeofDecayMc,
       genPointerDeclTrapMc,
       genCallBySwap,
-      genSmartPointerMc
+      genSmartPointerMc,
+      genCallStackTrace,
+      genMemoryLayoutStackHeap,
+      genCharArrayVsPtrTable
     ])(rng);
   }
 
@@ -1175,7 +1486,7 @@
           prompt: `Welcher C-Ausdruck setzt gezielt Bit ${bit} (0-basiert von rechts) im Byte val auf 1, ohne andere Bits zu verändern?`,
           code: `unsigned char val = ...; // Bit ${bit} soll auf 1 gesetzt werden`,
           explanation: `Bitweises ODER mit der Maske ${mask} setzt genau Bit ${bit} auf 1 und lässt alle übrigen Bits (mit 0 verknüpft) unverändert.`,
-          scriptRef: 'Skript Kap. 3.3 · S. 73 (KGÜ 5.N.d)',
+          scriptRef: 'Skript Kap. 3.4 · S. 74–80 (KGÜ 5.N.d)',
           points: 2,
           labPreset: { lab: 'bits', data: { val: 0x00, shift: bit, op: '|', valB: 1 << bit } }
         },
@@ -1196,7 +1507,7 @@
           prompt: `Welcher C-Ausdruck löscht gezielt Bit ${bit} (setzt es auf 0) im Byte val, ohne andere Bits zu verändern?`,
           code: `unsigned char val = ...; // Bit ${bit} soll auf 0 gesetzt werden`,
           explanation: `Die invertierte Maske ~${mask} hat überall 1en und nur an Position ${bit} eine 0. Bitweises UND löscht genau dieses Bit.`,
-          scriptRef: 'Skript Kap. 3.3 · S. 73 (KGÜ 5.N.d)',
+          scriptRef: 'Skript Kap. 3.4 · S. 74–80 (KGÜ 5.N.d)',
           points: 2,
           labPreset: { lab: 'bits', data: { val: 0xff, shift: bit, op: '&', valB: (~(1 << bit)) & 0xff } }
         },
@@ -1217,7 +1528,7 @@
           prompt: `Welcher C-Ausdruck kippt (invertiert) gezielt Bit ${bit} im Byte val und lässt alle anderen Bits unverändert?`,
           code: `unsigned char val = ...; // Bit ${bit} kippen`,
           explanation: `XOR mit 1 invertiert ein Bit, XOR mit 0 erhält es unverändert. Daher kippt val ^= ${mask} exakt Bit ${bit}.`,
-          scriptRef: 'Skript Kap. 3.3 · S. 73',
+          scriptRef: 'Skript Kap. 3.4 · S. 74–80',
           points: 2,
           labPreset: { lab: 'bits', data: { val: 0x24, shift: bit, op: '^', valB: 1 << bit } }
         },
@@ -1247,8 +1558,105 @@
     );
   }
 
+  function genBitwiseChain(rng) {
+    const usePreset = rng() < 0.25;
+    const x = usePreset ? 243 : randInt(rng, 128, 250);
+    const y = usePreset ? 59 : randInt(rng, 33, 125);
+    const z = usePreset ? 109 : randInt(rng, 40, 180);
+    const q = usePreset ? 177 : randInt(rng, 65, 240);
+
+    const u = (x & y) & 0xff;
+    const v = (u | z) & 0xff;
+    const w = (v ^ q) & 0xff;
+
+    return {
+      id: nextId('bits_control', 'bit_chain'),
+      categoryId: 'bits_control',
+      moduleId: 'm1',
+      topicId: TOPIC_MAP.bits_ops,
+      title: '3-stufige 8-Bit-Kette: `&`, `|` und `^` auf `unsigned char`',
+      type: 'number',
+      prompt: 'Welche ganze Dezimalzahl gibt das folgende C-Programm aus? Rechne Schritt für Schritt in 8-Bit-Binärdarstellung (4er-Nibbles).',
+      code:
+        `unsigned char x = ${x}, y = ${y}, z = ${z}, q = ${q};\n` +
+        `unsigned char u = x & y;\n` +
+        `unsigned char v = u | z;\n` +
+        `unsigned char w = v ^ q;\n` +
+        `printf("%d", w);`,
+      options: null,
+      placeholder: 'Ganze Zahl eingeben',
+      expected: String(w),
+      expectedIndex: null,
+      acceptedFormats: [],
+      explanation:
+        `1. u = ${x} (${formatBin8Grouped(x)}) & ${y} (${formatBin8Grouped(y)}) = ${formatBin8Grouped(u)} (${u})\n` +
+        `2. v = ${u} (${formatBin8Grouped(u)}) | ${z} (${formatBin8Grouped(z)}) = ${formatBin8Grouped(v)} (${v})\n` +
+        `3. w = ${v} (${formatBin8Grouped(v)}) ^ ${q} (${formatBin8Grouped(q)}) = ${formatBin8Grouped(w)} (${w}).`,
+      scriptRef: 'Skript Kap. 3.4 · S. 74–80 (Probeklausur G1)',
+      points: 4,
+      labPreset: { lab: 'bits', data: { val: u, shift: 1, op: '|', valB: z } }
+    };
+  }
+
   function genPreprocessorMacro(rng) {
-    const variant = pick(rng, ['mul', 'double', 'assign_trap']);
+    const variant = pick(rng, ['mul', 'double', 'div_sign', 'side_effect', 'assign_trap']);
+    if (variant === 'div_sign') {
+      const [a, b, div] = pick(rng, [
+        [3, 1, 5],
+        [4, 2, 5],
+        [6, 1, 4],
+        [5, 2, 6]
+      ]);
+      // DEF((a)+(-b)) -> (a)+(-b)/div*(a)+(-b) -> a + trunc(-b/div)*a - b = a - b (since |-b| < div -> 0)
+      const quot = Math.trunc((-b) / div);
+      const result = a + quot * a - b;
+      return {
+        id: nextId('bits_control', 'macro_div_sign'),
+        categoryId: 'bits_control',
+        moduleId: 'm1',
+        topicId: TOPIC_MAP.preprocessor,
+        title: 'Präprozessor-Makro: Division & Vorzeichen (`#define DEF(x)`)',
+        type: 'number',
+        prompt: 'Welchen ganzzahligen Wert gibt printf nach reiner Präprozessor-Textersetzung und C-Integer-Division aus?',
+        code: `#define DEF(x) x/${div}*x\n\nprintf("%d", DEF((${a})+(-${b})));`,
+        options: null,
+        placeholder: 'Ganze Zahl eingeben',
+        expected: String(result),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `Wörtliche Textersetzung: (${a})+(-${b})/${div}*(${a})+(-${b}). Wegen Punkt-vor-Strich und Linksassoziativität wird zuerst (-${b})/${div} = ${quot} (Integer-Division Richtung 0!) gerechnet, dann ${quot}*(${a}) = ${quot * a}. Ergebnis: ${a} + ${quot * a} + (-${b}) = ${result}.`,
+        scriptRef: 'Skript Kap. 4.6 · S. 120–122 (Probeklausur G1)',
+        points: 2,
+        labPreset: null
+      };
+    }
+
+    if (variant === 'side_effect') {
+      const i0 = randInt(rng, 2, 5);
+      return buildMcQuestion(
+        {
+          id: nextId('bits_control', 'macro_side_eff'),
+          categoryId: 'bits_control',
+          moduleId: 'm1',
+          topicId: TOPIC_MAP.preprocessor,
+          title: 'Präprozessor-Makro: Doppelauswertung bei `SQR(i++)`',
+          prompt: `Warum ist der Aufruf \`SQR(i++)\` trotz vollständiger Klammerung im Makro \`#define SQR(x) ((x) * (x))\` fehlerhaft?`,
+          code: `#define SQR(x) ((x) * (x))\nint i = ${i0};\nint r = SQR(i++);`,
+          explanation: 'Der Präprozessor ersetzt SQR(i++) durch ((i++) * (i++)). Dadurch wird i zweimal im selben Ausdruck modifiziert (Doppelauswertung / undefiniertes Verhalten in C). Eine inline-Funktion wertet das Argument nur einmal aus.',
+          scriptRef: 'Skript Kap. 4.6 · S. 120–122',
+          points: 2,
+          labPreset: null
+        },
+        'i++ wird textuell zweimal eingesetzt ((i++) * (i++)) → Doppelauswertung / undefiniertes Verhalten',
+        [
+          'Makros dürfen keine lokalen Variablen wie i als Argument annehmen',
+          'Die doppelten Klammern ((x) * (x)) erzeugen einen Syntaxfehler beim Präprozessor',
+          'SQR(i++) liefert garantiert ' + (i0 * i0) + ' und erhöht i genau einmal'
+        ],
+        rng
+      );
+    }
+
     if (variant === 'mul') {
       const a = randInt(rng, 2, 5);
       const b = randInt(rng, 2, 5);
@@ -1326,11 +1734,16 @@
     };
   }
 
-  function generateBitsControlCategory(rng) {
+  function generateBitsControlCategory(rng, forcedSub) {
+    if (forcedSub === 'chain') return genBitwiseChain(rng);
+    if (forcedSub === 'shift_macro') {
+      return pick(rng, [genBitShiftTrap, genPreprocessorMacro, genTwoCompInspect])(rng);
+    }
     return pick(rng, [
       genTwoCompInspect,
       genBitShiftTrap,
       genBitwiseHexOp,
+      genBitwiseChain,
       genBitMaskMc,
       genPreprocessorMacro
     ])(rng);
@@ -1464,10 +1877,117 @@
       expectedIndex: null,
       acceptedFormats: [],
       explanation: `Umformen: n² + ${k}n ≤ 2n² ⇔ ${k}n ≤ n². Für n > 0 durch n teilen: ${k} ≤ n. Das kleinste ganzzahlige n₀ ist somit n₀ = ${k}.`,
-      scriptRef: 'Skript Kap. 6.3 · S. 181–185 (KGÜ 6.P.b)',
+      scriptRef: 'Skript Kap. 6.1–6.2 · S. 159–174 (KGÜ 6.P.b)',
       points: 3,
       labPreset: null
     };
+  }
+
+  function genBigOFuncCompare(rng) {
+    const cases = [
+      {
+        tag: 'cmp_n2_n',
+        tA: 'T_A(n) = 2n²',
+        tB: 'T_B(n) = 32n',
+        nBreak: 16,
+        fasterSmall: 'Algorithmus A (2n²)',
+        fasterLarge: 'Algorithmus B (32n)',
+        why: 'Gleichsetzen: 2n² = 32n ⇔ n = 16 (für n > 0). Für n < 16 gilt 2n² < 32n (A schneller), für n > 16 ist B (O(n)) schneller.'
+      },
+      {
+        tag: 'cmp_n2_nlogn_8',
+        tA: 'T_A(n) = n²',
+        tB: 'T_B(n) = 8 · n · log₂(n)',
+        nBreak: 32,
+        fasterSmall: 'Algorithmus A (n²)',
+        fasterLarge: 'Algorithmus B (8·n·log₂ n)',
+        why: 'Prüfe n = 32: T_A(32) = 1024 und T_B(32) = 8 · 32 · log₂(32) = 8 · 32 · 5 = 1280? Moment: 8 · log₂(n) = n liefert bei n = 16: 8·4=32 (>16), bei n = 32: 8·5=40 (>32), bei n = 64: 8·6=48 (<64) — exakter Schnittpunkt bei T_B = 4·n·log₂(n) liegt bei n = 16!'
+      }
+    ];
+    // Use exact integer break-even pairs only!
+    const exactCases = [
+      {
+        tag: 'cmp_quad_lin1',
+        tA: 'T_A(n) = 2n²',
+        tB: 'T_B(n) = 32n',
+        nBreak: 16,
+        why: '2n² = 32n (n > 0) ⇔ n = 16. Für n < 16 ist A kleiner, ab n > 16 ist B (O(n)) schneller.'
+      },
+      {
+        tag: 'cmp_quad_lin2',
+        tA: 'T_A(n) = 3n²',
+        tB: 'T_B(n) = 45n',
+        nBreak: 15,
+        why: '3n² = 45n (n > 0) ⇔ n = 15. Für n < 15 ist A schneller, ab n > 15 dominiert B (O(n)).'
+      },
+      {
+        tag: 'cmp_n2_4nlogn',
+        tA: 'T_A(n) = n²',
+        tB: 'T_B(n) = 4 · n · log₂(n)',
+        nBreak: 16,
+        why: 'n² = 4·n·log₂(n) ⇔ n = 4·log₂(n). Für n = 16 gilt log₂(16) = 4 → 4 · 4 = 16! Exakter Schnittpunkt n = 16.'
+      },
+      {
+        tag: 'cmp_n2_2nlogn',
+        tA: 'T_A(n) = n²',
+        tB: 'T_B(n) = 2 · n · log₂(n)',
+        nBreak: 4,
+        why: 'n² = 2·n·log₂(n) ⇔ n = 2·log₂(n). Für n = 4 gilt log₂(4) = 2 → 2 · 2 = 4! (Auch n = 2 ergibt 2 = 2·1; ab n > 4 ist B strikt schneller.)'
+      },
+      {
+        tag: 'cmp_n2_quad_const',
+        tA: 'T_A(n) = n²',
+        tB: 'T_B(n) = 10n + 24',
+        nBreak: 12,
+        why: 'n² = 10n + 24 ⇔ n² − 10n − 24 = 0 ⇔ (n − 12)(n + 2) = 0 → für n > 0 ist n = 12 der Schnittpunkt (144 = 120 + 24).'
+      }
+    ];
+    void cases;
+    const item = pick(rng, exactCases);
+    if (rng() < 0.65) {
+      return {
+        id: nextId('complexity', 'big_o_compare'),
+        categoryId: 'complexity',
+        moduleId: 'm3',
+        topicId: TOPIC_MAP.complexity_o,
+        title: 'Laufzeitvergleich: Schnittpunkt n von T_A(n) und T_B(n)',
+        type: 'number',
+        prompt: `Zwei Algorithmen besitzen die exakten Laufzeitfunktionen ${item.tA} und ${item.tB}. Bei welchem größten ganzzahligen n > 0 sind beide Algorithmen exakt gleich schnell (T_A(n) = T_B(n))?`,
+        code: `${item.tA}\n${item.tB}\nGesucht: Break-even n > 0 mit T_A(n) = T_B(n)`,
+        options: null,
+        placeholder: 'Ganze Zahl eingeben',
+        expected: String(item.nBreak),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `${item.why} Gesuchter Schnittpunkt: n = ${item.nBreak}.`,
+        scriptRef: 'Skript Kap. 6.1–6.2 · S. 159–174 (Probeklausur G1)',
+        points: 2,
+        labPreset: null
+      };
+    }
+
+    return buildMcQuestion(
+      {
+        id: nextId('complexity', 'big_o_compare_mc'),
+        categoryId: 'complexity',
+        moduleId: 'm3',
+        topicId: TOPIC_MAP.complexity_o,
+        title: 'Laufzeitvergleich: Wann ist der asymptotisch bessere Algorithmus schneller?',
+        prompt: `Gegeben sind ${item.tA} und ${item.tB} mit Break-even-Punkt n = ${item.nBreak}. Welche Aussage trifft zu?`,
+        code: `${item.tA}   vs.   ${item.tB}`,
+        explanation: `${item.why} Große konstante Vorfaktoren können den asymptotisch besseren Algorithmus B für kleine Eingaben (n < ${item.nBreak}) zunächst langsamer machen.`,
+        scriptRef: 'Skript Kap. 6.1–6.2 · S. 159–174 (Probeklausur G1)',
+        points: 2,
+        labPreset: null
+      },
+      `Für n > ${item.nBreak} ist B schneller; für kleine n < ${item.nBreak} kann A trotz schlechterer O-Klasse schneller sein`,
+      [
+        'Algorithmus B ist wegen der besseren O-Klasse für ausnahmslos jedes n ≥ 1 schneller als A',
+        `Für n > ${item.nBreak} ist A schneller als B`,
+        'Beide Algorithmen gehören zur selben Komplexitätsklasse O(n²)'
+      ],
+      rng
+    );
   }
 
   function genNestedLoopComplexity(rng) {
@@ -1506,6 +2026,27 @@
         expected: 'O(sqrt(n))',
         distractors: ['O(log n)', 'O(n)', 'O(n^2)'],
         explanation: 'Die Abbruchbedingung i * i <= n entspricht i <= √n → genau floor(√n) Durchläufe → O(sqrt(n)).'
+      },
+      {
+        tag: 'loop_n_pow_n',
+        code: 'int limit = power(n, n); // n^n\nint m = 1;\nwhile (m < limit) {\n    for (int i = 0; i < n; i++) sum += i;\n    m = m * n;\n}',
+        expected: 'O(n^2)',
+        distractors: ['O(n log n)', 'O(n)', 'O(n^n)'],
+        explanation: 'Prüfungsfalle (Probeklausur G1): m nimmt die Werte n⁰, n¹, …, n^(n−1) an → die while-Schleife läuft exakt log_n(n^n) = n Mal (NICHT log n!). Darin läuft die for-Schleife je n Mal → n · n = O(n²).'
+      },
+      {
+        tag: 'loop_m_mul_n',
+        code: 'long limit = power(n, n); // n^n\nlong m = 1;\nwhile (m < limit) {\n    m = m * n;\n    count++;\n}',
+        expected: 'O(n)',
+        distractors: ['O(log n)', 'O(n^2)', 'O(n^n)'],
+        explanation: 'Da m bei jedem Schritt mit n multipliziert wird, erreicht m nach genau n Schritten n^n (log_n(n^n) = n) → O(n).'
+      },
+      {
+        tag: 'loop_geo_half',
+        code: 'for (int k = n; k >= 1; k /= 2) {\n    for (int j = 0; j < k; j++) {\n        sum++;\n    }\n}',
+        expected: 'O(n)',
+        distractors: ['O(n log n)', 'O(log n)', 'O(n^2)'],
+        explanation: 'Geometrische Reihe: Die innere Schleife läuft n + n/2 + n/4 + … + 1 ≤ 2n Mal → insgesamt O(n) (nicht O(n log n)!).'
       }
     ];
     const p = pick(rng, patterns);
@@ -1568,7 +2109,7 @@
           'Die Schranke gilt nur für instabile Verfahren; Insertion Sort erreicht im Worst Case O(n)'
         ],
         explanation: 'Für n Elemente existieren n! Permutationen. Ein binärer Entscheidungsbaum mit n! Blättern besitzt mindestens Höhe log₂(n!) ∈ Ω(n log n). Counting Sort und Radix Sort vergleichen Schlüssel nicht paarweise, sondern nutzen deren Wertbereich/Ziffern → O(n + k).',
-        scriptRef: 'Skript Kap. 7.4 · S. 220–228'
+        scriptRef: 'Skript Kap. 7.3 · S. 227–228'
       },
       {
         tag: 'sort_heap_vs_qs',
@@ -1606,10 +2147,20 @@
     );
   }
 
-  function generateComplexityCategory(rng) {
+  function generateComplexityCategory(rng, forcedSub) {
+    if (forcedSub === 'loop') return genNestedLoopComplexity(rng);
+    if (forcedSub === 'theory') {
+      return pick(rng, [
+        genBigOFuncCompare,
+        genBigOProofCN0,
+        genBigORules,
+        genSortingPropertiesMc
+      ])(rng);
+    }
     return pick(rng, [
       genBigORules,
       genBigOProofCN0,
+      genBigOFuncCompare,
       genNestedLoopComplexity,
       genSortingPropertiesMc
     ])(rng);
@@ -1953,14 +2504,138 @@
     };
   }
 
-  function generateTreesLinearCategory(rng) {
+  function genQueueOutputSequence(rng) {
+    const usePreset = rng() < 0.25;
+    const nums = usePreset
+      ? [56, 90, 89, 80, 17, 68, 67]
+      : uniqueInts(rng, 7, 11, 95);
+    const q = [];
+    const out = [];
+    q.push(nums[0], nums[1]);
+    out.push(q.shift());
+    q.push(nums[2], nums[3], nums[4]);
+    out.push(q.shift());
+    q.push(nums[5]);
+    out.push(q.shift());
+    q.push(nums[6]);
+    out.push(q.shift(), q.shift());
+
+    const expectedStr = out.join(' ');
+    const code =
+      `put(q, ${nums[0]}); put(q, ${nums[1]});\n` +
+      `printf("%d ", get(q));\n` +
+      `put(q, ${nums[2]}); put(q, ${nums[3]}); put(q, ${nums[4]});\n` +
+      `printf("%d ", get(q));\n` +
+      `put(q, ${nums[5]});\n` +
+      `printf("%d ", get(q));\n` +
+      `put(q, ${nums[6]});\n` +
+      `printf("%d %d", get(q), get(q));`;
+
+    return {
+      id: nextId('trees_linear', 'queue_fifo'),
+      categoryId: 'trees_linear',
+      moduleId: 'm4',
+      topicId: TOPIC_MAP.ringbuffer,
+      title: 'Queue (FIFO): Ausgabe der `put`/`get`-Sequenz',
+      type: 'text',
+      prompt: 'Auf einer zunächst leeren Queue (FIFO – First In, First Out) wird der folgende C-Code ausgeführt. Welche fünf Zahlen erscheinen nacheinander auf stdout?',
+      code,
+      options: null,
+      placeholder: 'Werte mit Komma oder Leerzeichen',
+      expected: expectedStr,
+      expectedIndex: null,
+      acceptedFormats: [out.join(', ')],
+      explanation: `Eine Queue arbeitet nach FIFO (das älteste Element wird zuerst entnommen). Ausgabe der 5 get()-Aufrufe: ${expectedStr}. (In der Queue verbleiben ${q.join(', ')}.)`,
+      scriptRef: 'Skript Kap. 8.3 · S. 256–260 (Probeklausur G1)',
+      points: 2,
+      labPreset: null
+    };
+  }
+
+  function genTreeTraversalIdentify(rng) {
+    const ALGOS = getAlgos();
+    const keys = uniqueInts(rng, 6, 10, 89);
+    const trace = ALGOS.bstAvlTrace(keys, { avl: false, mode: 'incremental' });
+    const askStackDepth = rng() < 0.35;
+
+    if (askStackDepth) {
+      const h = trace.finalTree.h;
+      return {
+        id: nextId('trees_linear', 'tree_stack_depth'),
+        categoryId: 'trees_linear',
+        moduleId: 'm4',
+        topicId: TOPIC_MAP.trees_trav,
+        title: 'Baumdurchlauf (KGÜ 8.P.a): Maximale Rekursions-Stacktiefe',
+        type: 'number',
+        prompt: `In einen leeren BST werden die Schlüssel [${keys.join(', ')}] eingefügt. Anschließend wird der Baum rekursiv (Pre-/In-/Postorder, ohne NULL-Aufrufe) durchlaufen. Wie viele rekursive Funktionsaufrufe liegen MAXIMAL gleichzeitig auf dem Laufzeitstack (= Baumhöhe h mit Blatthöhe 1)?`,
+        code: `Einfügereihenfolge BST: ${keys.join(', ')}`,
+        options: null,
+        placeholder: 'Ganze Zahl eingeben',
+        expected: String(h),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `Der rekursive Baumdurchlauf steigt maximal bis zu einem tiefsten Blatt ab. Die maximale Anzahl gleichzeitiger aktiver Knoten-Frames entspricht daher genau der Baumhöhe h = ${h} (Blatt h = 1).`,
+        scriptRef: 'Skript Kap. 9.2 · S. 265–268 (KGÜ 8.P.a)',
+        points: 3,
+        labPreset: { lab: 'avl', data: { keys, avl: false, mode: 'incremental' } }
+      };
+    }
+
+    const kind = pick(rng, ['preorder', 'inorder', 'postorder']);
+    const seq = trace.traversals[kind];
+    const labelMap = {
+      preorder: 'Preorder (Wurzel – Links – Rechts)',
+      inorder: 'Inorder (Links – Wurzel – Rechts)',
+      postorder: 'Postorder (Links – Rechts – Wurzel)'
+    };
+    const correct = labelMap[kind];
+    const distractors = Object.keys(labelMap)
+      .filter((k) => k !== kind)
+      .map((k) => labelMap[k])
+      .concat(['Levelorder (Breitendurchlauf)']);
+
+    return buildMcQuestion(
+      {
+        id: nextId('trees_linear', 'tree_ident'),
+        categoryId: 'trees_linear',
+        moduleId: 'm4',
+        topicId: TOPIC_MAP.trees_trav,
+        title: 'Baumdurchlauf (KGÜ 8.V.a): Durchlaufschema erkennen',
+        prompt: `Gegeben ist der BST aus Einfügereihenfolge [${keys.join(', ')}] (Wurzel = ${keys[0]}). Welches Durchlaufschema erzeugt die folgende Knotenausgabe?`,
+        code: `Ausgabe: ${seq.join(', ')}`,
+        explanation: `Erkennungsmerkmal: Bei Preorder steht die Wurzel (${keys[0]}) GANZ VORN, bei Postorder GANZ HINTEN, und bei Inorder im BST ist die Folge stets streng aufsteigend sortiert → ${correct}.`,
+        scriptRef: 'Skript Kap. 9.2 · S. 265–268 (KGÜ 8.V.a)',
+        points: 2,
+        labPreset: { lab: 'avl', data: { keys, avl: false, mode: 'incremental' } }
+      },
+      correct,
+      distractors,
+      rng
+    );
+  }
+
+  function generateTreesLinearCategory(rng, forcedSub) {
+    if (forcedSub === 'linear') {
+      return pick(rng, [genQueueOutputSequence, genRingbufferQuestion, genStackQueueLinkedList])(rng);
+    }
+    if (forcedSub === 'tree') {
+      return pick(rng, [
+        genTreeTraversal,
+        genAvlHeightAndBf,
+        genAvlRotationMc,
+        genBstLeafCount,
+        genTreeTraversalIdentify
+      ])(rng);
+    }
     return pick(rng, [
       genTreeTraversal,
       genAvlHeightAndBf,
       genAvlRotationMc,
       genRingbufferQuestion,
+      genQueueOutputSequence,
       genStackQueueLinkedList,
-      genBstLeafCount
+      genBstLeafCount,
+      genTreeTraversalIdentify
     ])(rng);
   }
 
@@ -2018,10 +2693,37 @@
     const distMap = (res.result && res.result.dist) || finalStep.dist;
     const predMap = (res.result && res.result.pred) || finalStep.pred || {};
 
-    // Prefer farthest reachable node (e.g., last node F)
+    // 50% multi-target distance vector (like Probeklausur G1 E10), 50% single target
     const candidates = graph.nodes
       .map((n) => n.id)
       .filter((id) => id !== startNode && Number.isFinite(distMap[id]));
+
+    if (candidates.length >= 4 && rng() < 0.5) {
+      const targets = candidates.slice(-4);
+      const distList = targets.map((id) => distMap[id]);
+      const expectedStr = distList.join(', ');
+      return {
+        id: nextId('graphs_design', 'dijkstra_multi'),
+        categoryId: 'graphs_design',
+        moduleId: 'm4',
+        topicId: TOPIC_MAP.graphs_dijkstra,
+        title: `Dijkstra (Kap. 10.2): Distanzen ab ${startNode} zu (${targets.join(', ')})`,
+        type: 'text',
+        prompt: `Bestimme mit Dijkstra (Skript Kap. 10.2: BLUE/GREEN/ORANGE) die kürzesten Gesamtdistanzen ab Startknoten ${startNode} zu den 4 Knoten ${targets.join(', ')} in genau dieser Reihenfolge.`,
+        code: `Startknoten: ${startNode}\nZielknoten (Reihenfolge): ${targets.join(', ')}\nKanten (ungerichtet):\n${formatGraphEdges(graph)}`,
+        options: null,
+        placeholder: 'Werte mit Komma oder Leerzeichen',
+        expected: expectedStr,
+        expectedIndex: null,
+        acceptedFormats: [distList.join(' ')],
+        explanation: `Enddistanzen ab ${startNode}: ${targets.map((id) => `${id}=${distMap[id]}`).join(', ')}.\nGesuchte Folge: ${expectedStr}.`,
+        scriptRef: 'Skript Kap. 10.2 · S. 284–294 (Probeklausur G1)',
+        points: 4,
+        labPreset: { lab: 'graph', data: { algo: 'dijkstra', startNode, graph } }
+      };
+    }
+
+    // Prefer farthest reachable node (e.g., last node F)
     const target = candidates[candidates.length - 1];
     const expectedDist = distMap[target];
 
@@ -2338,7 +3040,7 @@
     const accepted = (res.result && res.result.acceptedEdges) || finalStep.acceptedEdges || [];
     const rejected = (res.result && res.result.rejectedEdges) || finalStep.rejectedEdges || [];
 
-    if (rejected.length >= 1 && rng() < 0.5) {
+    if (rejected.length >= 1 && rng() < 0.35) {
       const firstRej = rejected[0];
       const fmt = (e) => `${e.u}--${e.v} (${e.w})`;
       const correct = fmt(firstRej);
@@ -2367,6 +3069,31 @@
       );
     }
 
+    if (rng() < 0.55) {
+      const edgeSeq = accepted.map((e) => `${e.u}-${e.v}`);
+      const expectedStr = edgeSeq.join(', ');
+      return {
+        id: nextId('graphs_design', 'kruskal_edge_seq'),
+        categoryId: 'graphs_design',
+        moduleId: 'm4',
+        topicId: TOPIC_MAP.graphs_kruskal,
+        title: `Kruskal MST (Kap. 10.5): Alle ${accepted.length} MST-Kanten in Reihenfolge`,
+        type: 'text',
+        edgeSequenceCheck: true,
+        prompt: `Führe den Algorithmus von Kruskal (Skript Kap. 10.5) auf dem Graphen aus. Gib alle |V| − 1 = ${accepted.length} aufgenommenen MST-Kanten in exakter Aufnahme-Reihenfolge an (Format: Kante als u-v, Reihenfolge der Endpunkte u-v / v-u beliebig).`,
+        code: `Knoten (${graph.nodes.length}): ${graph.nodes.map((n) => n.id).join(', ')}\nKanten (alle Gewichte paarweise verschieden):\n${formatGraphEdges(graph)}`,
+        options: null,
+        placeholder: 'Kantenfolge als u-v mit Komma',
+        expected: expectedStr,
+        expectedIndex: null,
+        acceptedFormats: [edgeSeq.join(' ')],
+        explanation: `Kruskal nimmt genau |V| − 1 = ${accepted.length} kreisfreie Kanten aufsteigend nach Gewicht auf:\n${accepted.map((e, i) => `${i + 1}. ${e.u}-${e.v} (Gewicht ${e.w})`).join('\n')}${rejected.length ? `\nVerworfene Zykluskanten: ${rejected.map((e) => `${e.u}-${e.v}(${e.w})`).join(', ')}.` : ''}`,
+        scriptRef: 'Skript Kap. 10.5 · S. 311–316 (Probeklausur G1)',
+        points: 5,
+        labPreset: { lab: 'graph', data: { algo: 'kruskal', startNode: graph.nodes[0].id, graph } }
+      };
+    }
+
     const first4 = accepted.slice(0, 4);
     const wList = first4.map((e) => e.w);
     const expectedStr = wList.join(', ');
@@ -2391,7 +3118,87 @@
     };
   }
 
+  function genGraphTheoryBacktrackingMc(rng) {
+    const bank = [
+      {
+        tag: 'kruskal_max_st',
+        title: 'Spannbäume (KGÜ 10.V.a): Maximaler Spannbaum & Abbruch bei Kruskal',
+        prompt: 'Welche Änderung am Kruskal-Algorithmus liefert einen MAXIMALEN Spannbaum, und ist die sortierte Kantenliste L bei Terminierung stets leer?',
+        code: null,
+        correct: 'Kanten absteigend nach Gewicht sortieren; L ist NICHT zwingend leer, da Kruskal abbricht sobald |V| − 1 Kanten aufgenommen wurden',
+        distractors: [
+          'Kanten absteigend sortieren; L ist am Ende stets leer, weil immer alle Kanten geprüft werden müssen',
+          'Startknoten mit maximalem Grad wählen; L ist stets leer',
+          'Kruskal kann nur minimale Spannbäume berechnen, keine maximalen'
+        ],
+        explanation: 'Absteigende Sortierung der Kanten liefert den maximalen Spannbaum. Da Kruskal terminiert, sobald |T| = |V| − 1 Kanten erreicht sind, bleiben schwerere Restkanten oft ungeprüft in L zurück.',
+        scriptRef: 'Skript Kap. 10.5 · S. 309–316 (KGÜ 10.V.a)'
+      },
+      {
+        tag: 'graph_tree_char',
+        title: 'Grapheigenschaften (KGÜ 9.V.b): Wann ist ein Graph ein Baum?',
+        prompt: 'Ein ungerichteter Graph G = (V, E) besitzt |V| = 8 Knoten. Welche Bedingung garantiert, dass G ein Baum ist?',
+        code: null,
+        correct: 'G ist zusammenhängend und zyklenfrei (äquivalent: zusammenhängend mit exakt |E| = 7 Kanten)',
+        distractors: [
+          'G besitzt mindestens 8 Kanten und keine Schlingen',
+          'G ist zyklenfrei mit |E| = 5 Kanten',
+          'Jeder Knoten in G hat Grad 2'
+        ],
+        explanation: 'Ein Baum ist ein zusammenhängender, zyklenfreier ungerichteter Graph. Auf |V| Knoten hat jeder Baum exakt |V| − 1 Kanten (bei |E| = 5 zerfällt der Graph in einen Wald aus mehreren Komponenten).',
+        scriptRef: 'Skript Kap. 10.1 & 10.5 · S. 278–283 (KGÜ 9.V.b)'
+      },
+      {
+        tag: 'design_bt_bb',
+        title: 'Algorithmenentwurf (KGÜ 11.P.b): Backtracking vs. Branch-and-Bound',
+        prompt: 'Beim Springerweg- oder N-Damen-Problem werden Teilbelegungen schrittweise erweitert und bei Regelverstoß zurückgenommen. Wie heißt dieses Verfahren und wie ergänzt Branch-and-Bound es bei Optimierungsproblemen?',
+        code: null,
+        correct: 'Backtracking (Tiefensuche mit Rücknahme); Branch-and-Bound beschneidet zusätzlich Teilbäume, deren Schranke nicht besser als die beste bekannte Lösung sein kann',
+        distractors: [
+          'Greedy-Suche; Branch-and-Bound ersetzt jeden Rekursionsschritt durch eine Hash-Tabelle',
+          'Dynamische Programmierung; Branch-and-Bound sortiert alle Kanten absteigend',
+          'Teile und Herrsche; Branch-and-Bound garantiert stets lineare Laufzeit O(n)'
+        ],
+        explanation: 'Backtracking durchsucht systematisch gültige Teilbelegungen und geht bei Sackgassen zurück. Branch-and-Bound nutzt zusätzlich obere/untere Schranken (Bounds), um ganze Teilbäume frühzeitig abzuschneiden (Pruning).',
+        scriptRef: 'Skript Kap. 11.2 & 11.6 · S. 324–330, 347–353 (KGÜ 11.P.b)'
+      }
+    ];
+    const item = pick(rng, bank);
+    return buildMcQuestion(
+      {
+        id: nextId('graphs_design', item.tag),
+        categoryId: 'graphs_design',
+        moduleId: 'm4',
+        topicId: item.tag === 'design_bt_bb' ? TOPIC_MAP.algo_design : TOPIC_MAP.graphs_kruskal,
+        title: item.title,
+        prompt: item.prompt,
+        code: item.code,
+        explanation: item.explanation,
+        scriptRef: item.scriptRef,
+        points: 2,
+        labPreset: null
+      },
+      item.correct,
+      item.distractors,
+      rng
+    );
+  }
+
   function generateGraphsDesignCategory(rng, forcedSub) {
+    if (forcedSub === 'light') {
+      return pick(rng, [
+        genGraphTraversalOrder,
+        genAdjacencyMatrix,
+        genAlgoDesignMc,
+        genGraphTheoryBacktrackingMc
+      ])(rng);
+    }
+    if (forcedSub === 'dijkstra') {
+      return genDijkstraDistance(rng);
+    }
+    if (forcedSub === 'kruskal') {
+      return pick(rng, [genKruskalWeight, genKruskalEdgeOrder])(rng);
+    }
     if (forcedSub === 'heavy') {
       return pick(rng, [genDijkstraDistance, genKruskalWeight, genKruskalEdgeOrder])(rng);
     }
@@ -2402,7 +3209,8 @@
       genKruskalEdgeOrder,
       genGraphTraversalOrder,
       genAdjacencyMatrix,
-      genAlgoDesignMc
+      genAlgoDesignMc,
+      genGraphTheoryBacktrackingMc
     ])(rng);
   }
 
@@ -2814,6 +3622,219 @@
         points: 3,
         labPreset: null
       };
+    },
+
+    // 16. Probeklausur G1 E6: Nested for + while mutating outer index i
+    function genStdoutNestedSharedLoop(rng) {
+      const preset = pick(rng, [
+        { ar: [1, 1, 1, 2, 2, 2, 3, 3, 3, 4], limit: 3, sum0: 7 },
+        { ar: [5, 5, 6, 6, 6, 7, 8, 8], limit: 4, sum0: 3 },
+        { ar: [2, 2, 2, 2, 3, 3, 4, 5], limit: 5, sum0: 1 }
+      ]);
+      let sum = preset.sum0;
+      const trace = [];
+      for (let i = 0; i < preset.limit; i++) {
+        while (i + 1 < preset.ar.length && preset.ar[i] === preset.ar[i + 1]) {
+          i++;
+        }
+        sum += i;
+        trace.push(`Ende Durchlauf: i=${i}, sum=${sum}`);
+      }
+      return {
+        id: nextId('code_output', 'nested_shared_i'),
+        categoryId: 'code_output',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.loops,
+        title: 'stdout-Challenge: Verschachtelte `for`+`while`-Schleife (geteiltes `i`)',
+        type: 'number',
+        prompt: 'Welchen Wert gibt das folgende C-Programm aus? Achte darauf, dass die innere while-Schleife dieselbe Laufvariable i erhöht!',
+        code: `#include <stdio.h>\n\nint main() {\n    int ar[] = {${preset.ar.join(', ')}};\n    int sum = ${preset.sum0};\n    for (int i = 0; i < ${preset.limit}; i++) {\n        while (ar[i] == ar[i + 1]) ++i;\n        sum += i;\n    }\n    printf("%d", sum);\n}`,
+        options: null,
+        placeholder: 'Ganze Zahl eingeben',
+        expected: String(sum),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `Spur (das for-Inkrement i++ läuft nach jedem Rumpf zusätzlich!):\n${trace.join(' | ')}.\nEndergebnis: ${sum}.`,
+        scriptRef: 'Skript Kap. 3.5 · S. 91–96 (Probeklausur G1)',
+        points: 3,
+        labPreset: null
+      };
+    },
+
+    // 17. Probeklausur G1 E7: Pointer backward loop while (*ptr) { ++*ptr; ptr--; }
+    function genStdoutPtrBackward(rng) {
+      const ar = pick(rng, [
+        [0, 1, 2, 3, 4, 5],
+        [0, 2, 4, 1, 3, 6],
+        [0, 3, 0, 5, 2, 4]
+      ]).slice();
+      const orig = ar.slice();
+      let idx = ar.length - 1;
+      while (idx >= 0 && ar[idx] !== 0) {
+        ar[idx] += 1;
+        idx--;
+      }
+      const out = ar.join('');
+      return {
+        id: nextId('code_output', 'ptr_backward'),
+        categoryId: 'code_output',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.pointers,
+        title: 'stdout-Challenge: Zeiger-Rückwärtslauf `++*ptr; ptr--;`',
+        type: 'text',
+        prompt: 'Welche exakte Ziffernfolge (ohne Leerzeichen) gibt das Programm auf stdout aus?',
+        code: `#include <stdio.h>\n\nint main() {\n    int ar[] = {${orig.join(', ')}};\n    int *ptr = &ar[${orig.length - 1}];\n    while (*ptr) {\n        ++*ptr;\n        ptr--;\n    }\n    for (int i = 0; i < ${orig.length}; i++) printf("%d", ar[i]);\n}`,
+        options: null,
+        placeholder: 'Ziffernfolge ohne Leerzeichen',
+        expected: out,
+        expectedIndex: null,
+        acceptedFormats: [ar.join(' '), ar.join(', ')],
+        explanation: `++*ptr erhöht den WERT im Array um 1, ptr-- geht danach ein Element nach links. Sobald *ptr == 0 erreicht wird, bricht while (*ptr) ab (Elemente links davon bleiben unverändert) → ${out}.`,
+        scriptRef: 'Skript Kap. 3.3 · S. 59–69 (Probeklausur G1)',
+        points: 2,
+        labPreset: null
+      };
+    },
+
+    // 18. Probeklausur G1 E8: Two converging pointers (*p1 < *p2)
+    function genStdoutTwoPointers(rng) {
+      const endIdx = pick(rng, [6, 8, 10]);
+      const ar = Array.from({ length: 11 }, (_, i) => i);
+      let p1 = 0;
+      let p2 = endIdx;
+      let count = 0;
+      while (ar[p1] < ar[p2]) {
+        p1++;
+        p2--;
+        count++;
+      }
+      return {
+        id: nextId('code_output', 'two_pointers'),
+        categoryId: 'code_output',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.pointers,
+        title: 'stdout-Challenge: Zwei gegenläufige Zeiger (`*p1 < *p2`)',
+        type: 'number',
+        prompt: 'Welchen Wert gibt `printf("%d", i);` am Ende des folgenden C-Programms aus?',
+        code: `#include <stdio.h>\n\nint main() {\n    int ar[] = {0,1,2,3,4,5,6,7,8,9,10};\n    int *p1 = ar, *p2 = &ar[${endIdx}], i;\n    for (i = 0; *p1 < *p2; p1++, p2--, i++);\n    printf("%d", i);\n}`,
+        options: null,
+        placeholder: 'Ganze Zahl eingeben',
+        expected: String(count),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `p1 startet bei ar[0]=0 und läuft vorwärts, p2 startet bei ar[${endIdx}]=${endIdx} und läuft rückwärts. Nach ${count} Schritten treffen sich beide bei *p1 == *p2 == ${endIdx / 2} → Bedingung *p1 < *p2 wird falsch, i = ${count}.`,
+        scriptRef: 'Skript Kap. 3.3 & 3.5 · S. 59–69 (Probeklausur G1)',
+        points: 2,
+        labPreset: null
+      };
+    },
+
+    // 19. Probeklausur G1 E4: Macro division + negative sign
+    function genStdoutMacroDivSign(rng) {
+      const [a, b, div] = pick(rng, [[3, 1, 5], [4, 2, 5], [6, 1, 4]]);
+      const res = a + Math.trunc((-b) / div) * a - b;
+      return {
+        id: nextId('code_output', 'macro_div_sign'),
+        categoryId: 'code_output',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.preprocessor,
+        title: 'stdout-Challenge: Makro `#define DEF(x) x/' + div + '*x`',
+        type: 'number',
+        prompt: 'Welche ganze Zahl gibt das C-Programm auf stdout aus?',
+        code: `#include <stdio.h>\n#define DEF(x) x/${div}*x\n\nint main() {\n    printf("%d", DEF((${a})+(-${b})));\n}`,
+        options: null,
+        placeholder: 'Ganze Zahl eingeben',
+        expected: String(res),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `Textersetzung: (${a})+(-${b})/${div}*(${a})+(-${b}). Integer-Division (-${b})/${div} = 0, daher 0*(${a}) = 0 → ${a} + 0 - ${b} = ${res}.`,
+        scriptRef: 'Skript Kap. 4.6 · S. 120–122 (Probeklausur G1)',
+        points: 2,
+        labPreset: null
+      };
+    },
+
+    // 20. Verständnisfragen: Short-Circuit with post-increment/pre-decrement
+    function genStdoutShortCircuitMut(rng) {
+      const b0 = pick(rng, [4, 6, 8]);
+      // a = 0: (a++ && --b) -> a++ yields 0 (false), a becomes 1, --b NOT evaluated!
+      // next: (a && --b) -> a is 1 (true), --b yields b0-1 (true), b becomes b0-1
+      const out = `1 ${b0 - 1}`;
+      return {
+        id: nextId('code_output', 'short_circuit_mut'),
+        categoryId: 'code_output',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.control_flow,
+        title: 'stdout-Challenge: Short-Circuit mit `a++` & `--b` (Verständnisfragen)',
+        type: 'text',
+        prompt: 'Welche zwei Zahlen (a und b) gibt dieses C-Programm aus?',
+        code: `#include <stdio.h>\n\nint main() {\n    int a = 0, b = ${b0};\n    if (a++ && --b) b = 99;\n    if (a && --b)   a = a;\n    printf("%d %d", a, b);\n}`,
+        options: null,
+        placeholder: 'Ausgabe mit Leerzeichen trennen',
+        expected: out,
+        expectedIndex: null,
+        acceptedFormats: [`1, ${b0 - 1}`],
+        explanation: `1. if: a++ liefert alten Wert 0 (falsch), erhöht a aber auf 1! Wegen Short-Circuit wird --b NICHT ausgeführt (b bleibt ${b0}).\n2. if: a ist jetzt 1 (wahr) → --b WIRD ausgeführt → b = ${b0 - 1}. Ausgabe: ${out}.`,
+        scriptRef: 'Skript Kap. 3.4–3.5 · S. 79–84 (Verständnisfragen)',
+        points: 3,
+        labPreset: null
+      };
+    },
+
+    // 21. WS 26/27 C++: Templates & Function Overloading
+    function genStdoutTemplateOverload(rng) {
+      const a = pick(rng, [3, 4, 5]);
+      const b = pick(rng, [6, 7, 8]);
+      const sumInt = a + b + 10; // non-template exact int overload wins over template!
+      const sumDbl = (a + 0.5) + (b + 0.5); // template<double> runs
+      const out = `${sumInt} ${sumDbl}`;
+      return {
+        id: nextId('code_output', 'cpp_template_ovl'),
+        categoryId: 'code_output',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.polymorphism,
+        title: 'stdout-Challenge: C++ Template vs. Überladung (Kap. 4.3–4.4)',
+        type: 'text',
+        prompt: 'Welche zwei Zahlen gibt dieses C++-Programm auf stdout aus?',
+        code: `#include <iostream>\nusing namespace std;\n\ntemplate <typename T>\nT combine(T x, T y) { return x + y; }\n\nint combine(int x, int y) { return x + y + 10; }\n\nint main() {\n    cout << combine(${a}, ${b}) << " " << combine(${a}.5, ${b}.5);\n}`,
+        options: null,
+        placeholder: 'Ausgabe mit Leerzeichen trennen',
+        expected: out,
+        expectedIndex: null,
+        acceptedFormats: [`${sumInt}, ${sumDbl}`],
+        explanation: `Bei exakter Typübereinstimmung bevorzugt C++ die normale überladene Funktion int combine(int, int) vor dem Template → ${a} + ${b} + 10 = ${sumInt}. Für double-Argumente wird das Template instanziiert → ${a}.5 + ${b}.5 = ${sumDbl}.`,
+        scriptRef: 'Skript Kap. 4.3–4.4 · S. 112–117',
+        points: 3,
+        labPreset: null
+      };
+    },
+
+    // 22. KGÜ 11.V.a: Recursive array mean (mystery_function)
+    function genStdoutRecursiveMean(rng) {
+      const preset = pick(rng, [
+        { ar: [3, 6, 4, 12, 5], mean: 6 },
+        { ar: [2, 8, 6, 4], mean: 5 },
+        { ar: [10, 4, 8, 6], mean: 7 }
+      ]);
+      return {
+        id: nextId('code_output', 'rec_mystery'),
+        categoryId: 'code_output',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.algo_design,
+        title: 'stdout-Challenge: Rekursive Funktion `mystery` (KGÜ 11.V.a)',
+        type: 'number',
+        prompt: 'Welchen ganzzahligen Wert gibt das folgende C-Programm auf stdout aus?',
+        code: `#include <stdio.h>\n\nfloat mystery(int *a, int b) {\n    if (b <= 0) return a[0];\n    return (a[b] + b * mystery(a, b - 1)) / (b + 1);\n}\n\nint main() {\n    int a[] = {${preset.ar.join(', ')}};\n    printf("%.0f", mystery(a, ${preset.ar.length - 1}));\n}`,
+        options: null,
+        placeholder: 'Ganze Zahl eingeben',
+        expected: String(preset.mean),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `mystery(a, b) berechnet rekursiv das arithmetische Mittel über a[0..b]: (${preset.ar.join(' + ')}) / ${preset.ar.length} = ${preset.ar.reduce((s, v) => s + v, 0)} / ${preset.ar.length} = ${preset.mean}.`,
+        scriptRef: 'Skript Kap. 11.1 · S. 317–323 (KGÜ 11.V.a)',
+        points: 3,
+        labPreset: null
+      };
     }
   ];
 
@@ -2825,196 +3846,350 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Category 9: Teil 2: C-Lückencode & Codescape — 8 exam-verified templates
+  // Category 9: Teil 2: C/C++-Lückencode & Codescape — 10 exam-verified templates
   // ---------------------------------------------------------------------------
 
   const C_CODING_GENERATORS = [
-    // 1. maxProduct O(n^2) nested loop & output pointers
-    function genCCodeMaxProductO2(rng) {
-      const askLoopStart = rng() < 0.5;
-      if (askLoopStart) {
-        return {
-          id: nextId('c_coding', 'max_prod_loop'),
-          categoryId: 'c_coding',
-          moduleId: 'm2',
-          topicId: TOPIC_MAP.arrays_sizeof,
-          title: 'Teil 2 (C-Lückencode): maxProduct O(n²) — innere Schleife',
+    // 1. maxProduct O(n^2) — exact RWTH signature & 4 multi-gaps with partial credit
+    function genCCodeMaxProductO2(_rng) {
+      const gaps = [
+        {
+          label: 'Lücke 1 (innere for-Initialisierung, ohne Semikolon)',
+          expected: 'j = i + 1',
+          acceptedFormats: ['j = 1 + i', 'int j = i + 1', 'int j = 1 + i'],
+          points: 2,
           type: 'code',
           codeCheck: true,
-          prompt: 'Die Funktion maxProduct bestimmt das größte Produkt zweier verschiedener Feldelemente (i != j) in O(n²) und speichert beide Zahlen über Zeiger. Ergänze den Initialisierungsausdruck der inneren for-Schleife (ohne Semikolon), sodass jedes ungeordnete Paar genau einmal geprüft wird.',
-          code: `#include <limits.h>\n\nvoid maxProduct(int feld[], int n, int *zahl1, int *zahl2) {\n    int maxProd = INT_MIN;\n    int i, j;\n    for (i = 0; i < n; i++) {\n        for (/* LÜCKE */; j < n; j++) {\n            int prod = feld[i] * feld[j];\n            if (prod > maxProd) {\n                maxProd = prod;\n                *zahl1 = feld[i];\n                *zahl2 = feld[j];\n            }\n        }\n    }\n}`,
-          options: null,
-          placeholder: 'C-Ausdruck / Codezeile eingeben',
-          expected: 'j = i + 1',
-          expectedIndex: null,
-          acceptedFormats: ['j = 1 + i', 'int j = i + 1', 'int j = 1 + i'],
-          explanation: 'Durch j = i + 1 wird weder ein Element mit sich selbst (j == i) multipliziert noch ein Paar doppelt geprüft. Startwert maxProd = INT_MIN stellt sicher, dass auch rein negative Produkte korrekt gefunden werden.',
-          scriptRef: 'Teil 2 Probeklausur · Kap. 5.1 & 6.1',
-          points: 7,
-          labPreset: null
-        };
-      }
-
+          placeholder: 'C-Ausdruck eingeben'
+        },
+        {
+          label: 'Lücke 2 (neues Maximum speichern, mit Semikolon)',
+          expected: 'best = prod;',
+          acceptedFormats: [],
+          points: 1,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'C-Anweisung eingeben'
+        },
+        {
+          label: 'Lücke 3 (ersten Faktor über Zeiger speichern, mit Semikolon)',
+          expected: '*zahl1 = arr[best_i];',
+          acceptedFormats: [],
+          points: 2,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'C-Anweisung eingeben'
+        },
+        {
+          label: 'Lücke 4 (Rückgabewert liefern, mit Semikolon)',
+          expected: 'return best;',
+          acceptedFormats: [],
+          points: 2,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'return-Anweisung eingeben'
+        }
+      ];
       return {
-        id: nextId('c_coding', 'max_prod_out'),
+        id: nextId('c_coding', 'max_prod_o2'),
         categoryId: 'c_coding',
         moduleId: 'm2',
         topicId: TOPIC_MAP.arrays_sizeof,
-        title: 'Teil 2 (C-Lückencode): maxProduct O(n²) — Ergebnis über Zeiger',
+        title: 'Teil 2 (C-Lückencode): `long maxProduct` in O(n²) (4 Lücken)',
         type: 'code',
         codeCheck: true,
-        prompt: 'Ergänze die fehlende Zuweisung (mit Semikolon), die beide Faktoren feld[i] und feld[j] über die Ausgabeparameter zahl1 und zahl2 zurückgibt.',
-        code: `#include <limits.h>\n\nvoid maxProduct(int feld[], int n, int *zahl1, int *zahl2) {\n    int maxProd = INT_MIN;\n    for (int i = 0; i < n; i++) {\n        for (int j = i + 1; j < n; j++) {\n            int prod = feld[i] * feld[j];\n            if (prod > maxProd) {\n                maxProd = prod;\n                /* LÜCKE */\n            }\n        }\n    }\n}`,
+        prompt: 'Ergänze die 4 Lücken in der offiziellen RWTH-Funktion `long maxProduct(...)`, die für `n >= 2` das maximale Produkt zweier verschiedener Elemente (`i != j`) bestimmt, beide Faktoren über Zeiger ausgibt und das Produkt als `long` zurückliefert (Teilpunkte pro Lücke).',
+        code:
+          'long maxProduct(const int arr[], int n, int* zahl1, int* zahl2) {\n' +
+          '    long best = (long) arr[0] * arr[1];\n' +
+          '    int best_i = 0, best_j = 1;\n' +
+          '    for (int i = 0; i < n; ++i) {\n' +
+          '        for (int /* LÜCKE 1 */; j < n; ++j) {\n' +
+          '            long prod = (long) arr[i] * arr[j];\n' +
+          '            if (prod > best) {\n' +
+          '                /* LÜCKE 2 */\n' +
+          '                best_i = i;\n' +
+          '                best_j = j;\n' +
+          '            }\n' +
+          '        }\n' +
+          '    }\n' +
+          '    /* LÜCKE 3 */\n' +
+          '    *zahl2 = arr[best_j];\n' +
+          '    /* LÜCKE 4 */\n' +
+          '}',
         options: null,
         placeholder: 'C-Ausdruck / Codezeile eingeben',
-        expected: '*zahl1 = feld[i]; *zahl2 = feld[j];',
+        expected: gaps.map((g) => g.expected).join(' | '),
         expectedIndex: null,
-        acceptedFormats: ['*zahl2 = feld[j]; *zahl1 = feld[i];'],
-        explanation: 'Da zahl1 und zahl2 Zeiger (int*) sind, müssen sie mit * dereferenziert werden, um die Variablen beim Aufrufer zu beschreiben: *zahl1 = feld[i]; *zahl2 = feld[j];.',
-        scriptRef: 'Teil 2 Probeklausur · Kap. 4.2 & 5.1',
+        acceptedFormats: [],
+        gaps,
+        explanation: 'Lücke 1: `j = i + 1` prüft jedes ungeordnete Paar genau einmal (Laufzeit O(n²)). Lücke 2: `best = prod;` aktualisiert das beste long-Produkt (Cast `(long)` verhindert int-Overflow!). Lücke 3: `*zahl1 = arr[best_i];` schreibt über den Ausgabeparameter. Lücke 4: `return best;`.',
+        scriptRef: 'Teil 2 Probeklausur · Kap. 4.2, 5.1 & 6.1',
         points: 7,
         labPreset: null
       };
     },
 
-    // 2. maxProductOpt O(n) single-pass (2 largest & 2 smallest)
-    function genCCodeMaxProductOpt(rng) {
+    // 2. maxProductOpt O(n) — exact RWTH signature with <limits.h> & 4 multi-gaps
+    function genCCodeMaxProductOpt(_rng) {
+      const gaps = [
+        {
+          label: 'Lücke 1 (aktuelles Element lesen, ohne Semikolon)',
+          expected: 'arr[i]',
+          acceptedFormats: ['*(arr + i)'],
+          points: 1,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'C-Ausdruck eingeben'
+        },
+        {
+          label: 'Lücke 2 (altes Maximum nach max2 schieben, mit Semikolon)',
+          expected: 'max2 = max1;',
+          acceptedFormats: [],
+          points: 2,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'C-Anweisung eingeben'
+        },
+        {
+          label: 'Lücke 3 (Vergleich Positiv- vs. Negativ-Produkt, ohne Klammern)',
+          expected: '(long)max1 * max2 > (long)min1 * min2',
+          acceptedFormats: [
+            'max1 * max2 > min1 * min2',
+            'max1 * max2 >= min1 * min2',
+            '(long)max1 * max2 >= (long)min1 * min2',
+            '(long)max1 * (long)max2 > (long)min1 * (long)min2',
+            '(long)max1 * (long)max2 >= (long)min1 * (long)min2',
+            'min1 * min2 < max1 * max2',
+            'min1 * min2 <= max1 * max2',
+            '(long)min1 * min2 < (long)max1 * max2',
+            '(long)min1 * min2 <= (long)max1 * max2',
+            'max2 * max1 > min2 * min1',
+            'max2 * max1 >= min2 * min1'
+          ],
+          points: 3,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'Vergleichsausdruck eingeben'
+        },
+        {
+          label: 'Lücke 4 (Produkt zurückliefern, mit Semikolon)',
+          expected: 'return prod;',
+          acceptedFormats: [],
+          points: 2,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'return-Anweisung eingeben'
+        }
+      ];
       return {
         id: nextId('c_coding', 'max_prod_opt'),
         categoryId: 'c_coding',
         moduleId: 'm2',
         topicId: TOPIC_MAP.complexity_o,
-        title: 'Teil 2 (C-Lückencode): maxProductOpt O(n) — Negativ-Falle',
+        title: 'Teil 2 (C-Lückencode): `long maxProductOpt` in O(n) (4 Lücken)',
         type: 'code',
         codeCheck: true,
-        prompt: 'maxProductOpt läuft in einem Durchgang (O(n)) über das Feld und ermittelt die zwei größten (max1, max2) sowie die zwei kleinsten Zahlen (min1, min2). Ergänze die if-Bedingung (ohne äußere Klammern), damit auch zwei negative Zahlen mit größerem Produkt berücksichtigt werden.',
-        code: `void maxProductOpt(int feld[], int n, int *zahl1, int *zahl2) {\n    int max1 = INT_MIN, max2 = INT_MIN;\n    int min1 = INT_MAX, min2 = INT_MAX;\n    for (int i = 0; i < n; i++) {\n        if (feld[i] > max1) { max2 = max1; max1 = feld[i]; }\n        else if (feld[i] > max2) { max2 = feld[i]; }\n        if (feld[i] < min1) { min2 = min1; min1 = feld[i]; }\n        else if (feld[i] < min2) { min2 = feld[i]; }\n    }\n    if (/* LÜCKE */) {\n        *zahl1 = max1; *zahl2 = max2;\n    } else {\n        *zahl1 = min1; *zahl2 = min2;\n    }\n}`,
+        prompt: 'Ergänze die 4 Lücken in `maxProductOpt` (ein Durchlauf in O(n) mit den 2 größten und 2 kleinsten Zahlen, inkl. `#include <limits.h>` und Negativ-Produkt-Falle).',
+        code:
+          '#include <limits.h>\n\n' +
+          'long maxProductOpt(const int arr[], int n, int* zahl1, int* zahl2) {\n' +
+          '    int max1 = arr[0], max2 = INT_MIN;\n' +
+          '    int min1 = arr[0], min2 = INT_MAX;\n' +
+          '    long prod = 0;\n' +
+          '    for (int i = 1; i < n; ++i) {\n' +
+          '        int x = /* LÜCKE 1 */;\n' +
+          '        if (x > max1) {\n' +
+          '            /* LÜCKE 2 */\n' +
+          '            max1 = x;\n' +
+          '        } else if (x > max2) { max2 = x; }\n' +
+          '        if (x < min1) { min2 = min1; min1 = x; }\n' +
+          '        else if (x < min2) { min2 = x; }\n' +
+          '    }\n' +
+          '    if (/* LÜCKE 3 */) {\n' +
+          '        *zahl1 = max1; *zahl2 = max2;\n' +
+          '        prod = (long)max1 * max2;\n' +
+          '    } else {\n' +
+          '        *zahl1 = min1; *zahl2 = min2;\n' +
+          '        prod = (long)min1 * min2;\n' +
+          '    }\n' +
+          '    /* LÜCKE 4 */\n' +
+          '}',
         options: null,
         placeholder: 'C-Ausdruck / Codezeile eingeben',
-        expected: 'max1 * max2 >= min1 * min2',
+        expected: gaps.map((g) => g.expected).join(' | '),
         expectedIndex: null,
-        acceptedFormats: [
-          'max1 * max2 > min1 * min2',
-          'min1 * min2 <= max1 * max2',
-          'min1 * min2 < max1 * max2',
-          'max2 * max1 >= min2 * min1',
-          'max2 * max1 > min2 * min1',
-          'max1 * max2 >= min2 * min1',
-          'max2 * max1 >= min1 * min2'
-        ],
-        explanation: 'Prüfungsfalle: Zwei stark negative Zahlen (z. B. -10 und -9 → +90) können ein größeres Produkt liefern als die beiden größten positiven Zahlen (z. B. 8 und 7 → +56). Deshalb vergleicht man max1 * max2 mit min1 * min2 in O(n).',
+        acceptedFormats: [],
+        gaps,
+        explanation: 'In O(n) genügen die 2 größten (`max1, max2`) und die 2 kleinsten (`min1, min2`, wegen minus × minus = plus!). Wichtig: `max1 = arr[0]` und `i = 1`, vor `max1 = x` erst `max2 = max1;` retten, am Ende `(long)max1 * max2 > (long)min1 * min2` vergleichen und `return prod;`.',
         scriptRef: 'Teil 2 Probeklausur · Kap. 6.1',
         points: 8,
         labPreset: null
       };
     },
 
-    // 3. Codescape XOR C-string decryption loop
-    function genCCodeCodescapeXor(rng) {
-      const askCond = rng() < 0.5;
-      if (askCond) {
-        return {
-          id: nextId('c_coding', 'codescape_xor_cond'),
-          categoryId: 'c_coding',
-          moduleId: 'm2',
-          topicId: TOPIC_MAP.arrays_sizeof,
-          title: 'Teil 2 (Codescape): XOR-Entschlüsselung — C-String-Abbruchbedingung',
+    // 3. Codescape XOR C-string decryption — exact 2-buffer signature & '\0' trap (4 multi-gaps)
+    function genCCodeCodescapeXor(_rng) {
+      const gaps = [
+        {
+          label: 'Lücke 1 (Abbruchbedingung while, ohne Klammern)',
+          expected: "pw_en[i] != '\\0'",
+          acceptedFormats: ['pw_en[i] != 0', 'pw_en[i]', "*(pw_en + i) != '\\0'", '*(pw_en + i) != 0'],
+          points: 2,
           type: 'code',
           codeCheck: true,
-          prompt: 'Im Codescape-Level soll der nullterminierte C-String str mit dem Byte-Schlüssel key zeichenweise per XOR entschlüsselt werden. Ergänze die fehlende Laufbedingung der for-Schleife.',
-          code: `void decrypt(char str[], char key) {\n    for (int i = 0; /* LÜCKE */; i++) {\n        str[i] ^= key;\n    }\n}`,
-          options: null,
-          placeholder: 'C-Ausdruck / Codezeile eingeben',
-          expected: "str[i] != '\\0'",
-          expectedIndex: null,
-          acceptedFormats: [
-            'str[i] != 0',
-            'str[i]',
-            "*(str + i) != '\\0'",
-            '*(str + i) != 0'
-          ],
-          explanation: "Jeder C-String endet mit dem Nullterminator '\\0' (ASCII 0). Die Schleife läuft solange str[i] != '\\0' und lässt das abschließende '\\0' unverändert.",
-          scriptRef: 'Teil 2 Probeklausur (Codescape) · Kap. 5.1',
-          points: 8,
-          labPreset: null
-        };
-      }
-
+          placeholder: 'Laufbedingung eingeben'
+        },
+        {
+          label: 'Lücke 2 (Zeichen per XOR in Zielpuffer schreiben, mit Semikolon)',
+          expected: 'pw_de[i] = pw_en[i] ^ key;',
+          acceptedFormats: ['pw_de[i] = key ^ pw_en[i];'],
+          points: 2,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'C-Anweisung eingeben'
+        },
+        {
+          label: 'Lücke 3 (Stringendezeichen setzen, mit Semikolon)',
+          expected: "pw_de[i] = '\\0';",
+          acceptedFormats: ['pw_de[i] = 0;'],
+          points: 2,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'Nullterminator setzen'
+        },
+        {
+          label: 'Lücke 4 (entschlüsseltes Passwort im 2. Terminal ausgeben, mit Semikolon)',
+          expected: 'write(pw_decrypt);',
+          acceptedFormats: [],
+          points: 1,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'Funktionsaufruf eingeben'
+        }
+      ];
       return {
-        id: nextId('c_coding', 'codescape_xor_body'),
+        id: nextId('c_coding', 'codescape_xor'),
         categoryId: 'c_coding',
         moduleId: 'm2',
-        topicId: TOPIC_MAP.bits_ops,
-        title: 'Teil 2 (Codescape): XOR-Entschlüsselung — Bitoperation im Rumpf',
+        topicId: TOPIC_MAP.arrays_sizeof,
+        title: 'Teil 2 (Codescape): XOR-Entschlüsselung mit 2 Puffern (4 Lücken)',
         type: 'code',
         codeCheck: true,
-        prompt: 'Ergänze die fehlende Anweisung (mit Semikolon), die jedes Zeichen str[i] in-place mit dem Schlüssel key per bitweisem XOR verknüpft.',
-        code: `void decrypt(char str[], char key) {\n    for (int i = 0; str[i] != '\\0'; i++) {\n        /* LÜCKE */\n    }\n}`,
+        prompt: 'Ergänze die 4 Lücken im offiziellen Codescape-Level: `decrypt` liest das verschlüsselte Passwort aus `pw_en` und schreibt das entschlüsselte Ergebnis als nullterminierten C-String in `pw_de` (`N = 10`, Puffergröße `N + 1`).',
+        code:
+          '#define N 10\n\n' +
+          'void decrypt(char* pw_en, char* pw_de, char key) {\n' +
+          '    int i = 0;\n' +
+          '    while (/* LÜCKE 1 */) {\n' +
+          '        /* LÜCKE 2 */\n' +
+          '        i++;\n' +
+          '    }\n' +
+          '    /* LÜCKE 3 */\n' +
+          '}\n\n' +
+          'void run(char key) {\n' +
+          '    char pw_encrypt[N + 1], pw_decrypt[N + 1];\n' +
+          '    move(); turnLeft();\n' +
+          '    read(pw_encrypt);\n' +
+          '    decrypt(pw_encrypt, pw_decrypt, key);\n' +
+          '    turnRight(); move(); move(); turnLeft();\n' +
+          '    /* LÜCKE 4 */\n' +
+          '    turnRight(); move();\n' +
+          '}',
         options: null,
         placeholder: 'C-Ausdruck / Codezeile eingeben',
-        expected: 'str[i] ^= key;',
+        expected: gaps.map((g) => g.expected).join(' | '),
         expectedIndex: null,
-        acceptedFormats: [
-          'str[i] = str[i] ^ key;',
-          'str[i] = key ^ str[i];'
-        ],
-        explanation: 'XOR ist selbstinvers ((c ^ key) ^ key == c). Mit str[i] ^= key; (bzw. str[i] = str[i] ^ key;) wird der Text direkt entschlüsselt.',
+        acceptedFormats: [],
+        gaps,
+        explanation: "Klausurfalle: Da `pw_de` ein separater uninitialisierter Zielpuffer ist, muss nach der Schleife zwingend `pw_de[i] = '\\0';` gesetzt werden! Ohne Nullterminator liest `write(pw_decrypt)` Speicher-Müll hinter dem Passwort.",
         scriptRef: 'Teil 2 Probeklausur (Codescape) · Kap. 3.4 & 5.1',
-        points: 8,
+        points: 7,
         labPreset: null
       };
     },
 
-    // 4. Codescape struct queue* pathfinder
-    function genCCodeCodescapeQueue(rng) {
-      const askGet = rng() < 0.5;
-      if (askGet) {
-        return {
-          id: nextId('c_coding', 'codescape_queue_get'),
-          categoryId: 'c_coding',
-          moduleId: 'm2',
-          topicId: TOPIC_MAP.struct_arrow,
-          title: 'Teil 2 (Codescape): Queue-Pfadfinder — get(&path) in O(1)',
+    // 4. Codescape Queue Pathfinder — exact struct queue** API & 'M'/'L'/'R' (4 multi-gaps)
+    function genCCodeCodescapeQueue(_rng) {
+      const gaps = [
+        {
+          label: 'Lücke 1 (while-Bedingung für nicht-leere Queue, ohne Klammern)',
+          expected: 'path',
+          acceptedFormats: ['path != NULL', 'NULL != path', '!IsEmpty(path)', 'IsEmpty(path) == 0'],
+          points: 2,
           type: 'code',
           codeCheck: true,
-          prompt: 'Die Codescape-Queue-Bibliothek stellt char *get(struct queue *q) in O(1) bereit und liefert NULL, sobald die Queue leer ist. Ergänze den Funktionsaufruf (ohne Semikolon), um den nächsten Richtungsschritt aus der lokalen Variable path zu entnehmen.',
-          code: `void follow_path(struct queue path) {\n    char *c;\n    while ((c = /* LÜCKE */) != NULL) {\n        switch (*c) {\n            case 'N': move_north(); break;\n            case 'E': move_east();  break;\n            case 'S': move_south(); break;\n            case 'W': move_west();  break;\n        }\n    }\n}`,
-          options: null,
-          placeholder: 'C-Ausdruck / Codezeile eingeben',
+          placeholder: 'Laufbedingung eingeben'
+        },
+        {
+          label: 'Lücke 2 (Element entnehmen mit Doppelzeiger, ohne Semikolon)',
           expected: 'get(&path)',
-          expectedIndex: null,
           acceptedFormats: [],
-          explanation: 'Da path als Wert (struct queue) vorliegt, get aber einen Zeiger struct queue* erwartet, muss die Adresse mit &path übergeben werden. Jedes get(&path) läuft bei verketteter Kopf-/Endzeiger-Queue in O(1).',
-          scriptRef: 'Teil 2 Probeklausur (Codescape) · Kap. 5.2 & 8.3',
-          points: 8,
-          labPreset: null
-        };
-      }
-
+          points: 2,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'Funktionsaufruf eingeben'
+        },
+        {
+          label: 'Lücke 3 (Zeichen im switch dereferenzieren, ohne Klammern)',
+          expected: '*c',
+          acceptedFormats: ['c[0]'],
+          points: 2,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'C-Ausdruck eingeben'
+        },
+        {
+          label: 'Lücke 4 (Bewegungsbefehl für case \'L\', mit Semikolon)',
+          expected: 'turnLeft();',
+          acceptedFormats: [],
+          points: 2,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'Befehl eingeben'
+        }
+      ];
       return {
-        id: nextId('c_coding', 'codescape_queue_switch'),
+        id: nextId('c_coding', 'codescape_queue'),
         categoryId: 'c_coding',
         moduleId: 'm2',
         topicId: TOPIC_MAP.struct_arrow,
-        title: 'Teil 2 (Codescape): Queue-Pfadfinder — switch (*c)',
+        title: 'Teil 2 (Codescape): Queue-Pfadfinder `struct queue**` (4 Lücken)',
         type: 'code',
         codeCheck: true,
-        prompt: 'get(&path) liefert einen Zeiger char *c auf das nächste Richtungszeichen (\'N\', \'E\', \'S\', \'W\'). Ergänze den Ausdruck im switch-Kopf, damit das Zeichen selbst geprüft wird.',
-        code: `void follow_path(struct queue *path) {\n    char *c;\n    while ((c = get(path)) != NULL) {\n        switch (/* LÜCKE */) {\n            case 'N': move_north(); break;\n            case 'E': move_east();  break;\n            case 'S': move_south(); break;\n            case 'W': move_west();  break;\n        }\n    }\n}`,
+        prompt: 'Ergänze die 4 Lücken im offiziellen Codescape-Queue-Pfadfinder (`char* get(struct queue**)` erwartet einen Doppelzeiger! Befehle: `\'M\' = move()`, `\'L\' = turnLeft()`, `\'R\' = turnRight()`).',
+        code:
+          'struct queue { char* step; struct queue* next; };\n' +
+          'char* get(struct queue**);\n' +
+          'int IsEmpty(struct queue*);\n\n' +
+          'void run(struct queue* path) {\n' +
+          '    move(); turnRight();\n' +
+          '    while (/* LÜCKE 1 */) {\n' +
+          '        char* c = /* LÜCKE 2 */;\n' +
+          '        switch (/* LÜCKE 3 */) {\n' +
+          "            case 'M': move(); break;\n" +
+          "            case 'L': /* LÜCKE 4 */ break;\n" +
+          "            case 'R': turnRight(); break;\n" +
+          '            default: break;\n' +
+          '        }\n' +
+          '    }\n' +
+          '    move(); turnLeft(); move();\n' +
+          '}',
         options: null,
         placeholder: 'C-Ausdruck / Codezeile eingeben',
-        expected: '*c',
+        expected: gaps.map((g) => g.expected).join(' | '),
         expectedIndex: null,
-        acceptedFormats: ['c[0]'],
-        explanation: 'c ist ein Zeiger (char*), switch benötigt aber einen ganzzahligen Typ (char). Erst durch Dereferenzierung (*c bzw. c[0]) wird das gespeicherte Zeichen mit \'N\', \'E\', \'S\', \'W\' verglichen.',
-        scriptRef: 'Teil 2 Probeklausur (Codescape) · Kap. 3.3 & 3.5',
+        acceptedFormats: [],
+        gaps,
+        explanation: 'Weil `get` den Kopfzeiger `path` selbst weitersetzen muss, erwartet es `struct queue**` → Aufruf zwingend `get(&path)`! `c` ist ein `char*`, daher `switch (*c)`. Zusatzwissen: Bei verketteter Queue mit Kopf- und Endzeiger laufen sowohl `put` als auch `get` in O(1).',
+        scriptRef: 'Teil 2 Probeklausur (Codescape) · Kap. 5.2 & 8.3',
         points: 8,
         labPreset: null
       };
     },
 
     // 5. Pointer swap(int *a, int *b)
-    function genCCodePointerSwap(rng) {
+    function genCCodePointerSwap(_rng) {
       return {
         id: nextId('c_coding', 'ptr_swap'),
         categoryId: 'c_coding',
@@ -3037,39 +4212,115 @@
       };
     },
 
-    // 6. Dynamic malloc(n * sizeof(int)) + NULL check + free
-    function genCCodeMalloc(rng) {
+    // 6. Dynamic malloc(n * sizeof(int)) + NULL check + free (2 multi-gaps)
+    function genCCodeMalloc(_rng) {
+      const gaps = [
+        {
+          label: 'Lücke 1 (Heap-Speicher für n int anfordern, mit Semikolon)',
+          expected: 'malloc(n * sizeof(int));',
+          acceptedFormats: [
+            '(int*)malloc(n * sizeof(int));',
+            '(int *)malloc(n * sizeof(int));',
+            'malloc(sizeof(int) * n);',
+            '(int*)malloc(sizeof(int) * n);',
+            'malloc(n * sizeof(*arr));',
+            '(int*)malloc(n * sizeof(*arr));'
+          ],
+          points: 5,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'malloc-Aufruf eingeben'
+        },
+        {
+          label: 'Lücke 2 (Speicher sauber freigeben, mit Semikolon)',
+          expected: 'free(arr);',
+          acceptedFormats: [],
+          points: 2,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'Freigabe eingeben'
+        }
+      ];
       return {
         id: nextId('c_coding', 'malloc_arr'),
         categoryId: 'c_coding',
         moduleId: 'm2',
         topicId: TOPIC_MAP.pointers,
-        title: 'Teil 2 (C-Lückencode): Dynamisches Feld mit malloc, NULL-Check & free',
+        title: 'Teil 2 (C-Lückencode): Dynamisches Feld mit `malloc` & `free` (2 Lücken)',
         type: 'code',
         codeCheck: true,
-        prompt: 'Ergänze den fehlenden malloc-Aufruf (mit Semikolon), um Speicher für n Ganzzahlen vom Typ int auf dem Heap anzufordern.',
-        code: `#include <stdlib.h>\n\nint process(size_t n) {\n    int *arr = /* LÜCKE */\n    if (arr == NULL) return -1;\n    arr[0] = 42;\n    free(arr);\n    return 0;\n}`,
+        prompt: 'Ergänze den `malloc`-Aufruf für `n` Elemente vom Typ `int` und die abschließende Speicherfreigabe (jeweils mit Semikolon).',
+        code: `#include <stdlib.h>\n\nint process(size_t n) {\n    int *arr = /* LÜCKE 1 */\n    if (arr == NULL) return -1;\n    arr[0] = 42;\n    /* LÜCKE 2 */\n    return 0;\n}`,
         options: null,
         placeholder: 'C-Ausdruck / Codezeile eingeben',
-        expected: 'malloc(n * sizeof(int));',
+        expected: gaps.map((g) => g.expected).join(' | '),
         expectedIndex: null,
-        acceptedFormats: [
-          '(int*)malloc(n * sizeof(int));',
-          '(int *)malloc(n * sizeof(int));',
-          'malloc(sizeof(int) * n);',
-          '(int*)malloc(sizeof(int) * n);',
-          'malloc(n * sizeof(*arr));',
-          '(int*)malloc(n * sizeof(*arr));'
-        ],
-        explanation: 'malloc erwartet die Byte-Anzahl: n * sizeof(int). Anschließend prüft man immer auf NULL und gibt den Heap-Speicher nach Nutzung per free(arr) wieder frei.',
-        scriptRef: 'Skript Kap. 3.3 · S. 66–69',
-        points: 8,
+        acceptedFormats: [],
+        gaps,
+        explanation: 'malloc erwartet die Byte-Anzahl `n * sizeof(int)`. Nach der NULL-Prüfung und Nutzung muss der Heap-Speicher zwingend per `free(arr);` freigegeben werden (sonst Memory Leak).',
+        scriptRef: 'Skript Kap. 3.3 · S. 66–69 (KGÜ 10.P.b)',
+        points: 7,
         labPreset: null
       };
     },
 
-    // 7. Linked list head-insert pointer order
+    // 7. Linked list head-insert OR appendLast (KGÜ 7)
     function genCCodeListHeadInsert(rng) {
+      if (rng() < 0.5) {
+        const gaps = [
+          {
+            label: 'Lücke 1 (bisheriges Ende mit neuem Knoten verketten, mit Semikolon)',
+            expected: 'l->last->next = neu;',
+            acceptedFormats: [],
+            points: 4,
+            type: 'code',
+            codeCheck: true,
+            placeholder: 'C-Anweisung eingeben'
+          },
+          {
+            label: 'Lücke 2 (Endzeiger auf neuen Knoten setzen, mit Semikolon)',
+            expected: 'l->last = neu;',
+            acceptedFormats: [],
+            points: 3,
+            type: 'code',
+            codeCheck: true,
+            placeholder: 'C-Anweisung eingeben'
+          }
+        ];
+        return {
+          id: nextId('c_coding', 'list_append_last'),
+          categoryId: 'c_coding',
+          moduleId: 'm2',
+          topicId: TOPIC_MAP.lists_stacks,
+          title: 'Teil 2 (C-Lückencode): Verkettete Liste `appendLast` in O(1) (KGÜ 7)',
+          type: 'code',
+          codeCheck: true,
+          prompt: 'Ergänze die 2 Lücken im else-Zweig von `appendLast` (nicht-leere Liste mit `first` und `last`), damit der neue Knoten `neu` in O(1) am Listenende angehängt wird.',
+          code:
+            'struct Node { int data; struct Node *next; };\n' +
+            'struct List { struct Node *first; struct Node *last; };\n\n' +
+            'void appendLast(struct List *l, struct Node *neu) {\n' +
+            '    neu->next = NULL;\n' +
+            '    if (l->first == NULL) {\n' +
+            '        l->first = neu; l->last = neu;\n' +
+            '    } else {\n' +
+            '        /* LÜCKE 1 */\n' +
+            '        /* LÜCKE 2 */\n' +
+            '    }\n' +
+            '}',
+          options: null,
+          placeholder: 'C-Ausdruck / Codezeile eingeben',
+          expected: gaps.map((g) => g.expected).join(' | '),
+          expectedIndex: null,
+          acceptedFormats: [],
+          gaps,
+          explanation: 'Dank direktem Endzeiger `l->last` läuft `appendLast` in O(1): Zuerst hängt man `neu` an den bisherigen letzten Knoten (`l->last->next = neu;`), danach aktualisiert man `l->last = neu;`.',
+          scriptRef: 'Skript Kap. 8.1 · S. 232–241 (KGÜ 7.P.b)',
+          points: 7,
+          labPreset: null
+        };
+      }
+
       return {
         id: nextId('c_coding', 'list_head_ins'),
         categoryId: 'c_coding',
@@ -3148,6 +4399,208 @@
         points: 7,
         labPreset: null
       };
+    },
+
+    // 9. WS 26/27 C++: Lambda Reference-Capture OR Virtual/Override Polymorphism (3 multi-gaps)
+    function genCCodeCppClassLambda(rng) {
+      if (rng() < 0.5) {
+        const gaps = [
+          {
+            label: 'Lücke 1 (Capture-Liste für limit per Wert, sum & count per Referenz)',
+            expected: '[limit, &sum, &count]',
+            acceptedFormats: [
+              '[limit, &count, &sum]',
+              '[=, &sum, &count]',
+              '[=, &count, &sum]',
+              '[&]',
+              '[&sum, &count, limit]',
+              '[&count, &sum, limit]'
+            ],
+            points: 3,
+            type: 'code',
+            codeCheck: true,
+            placeholder: 'Capture-Liste mit [] eingeben'
+          },
+          {
+            label: 'Lücke 2 (x auf sum addieren, mit Semikolon)',
+            expected: 'sum += x;',
+            acceptedFormats: ['sum = sum + x;'],
+            points: 2,
+            type: 'code',
+            codeCheck: true,
+            placeholder: 'C++-Anweisung eingeben'
+          },
+          {
+            label: 'Lücke 3 (Zähler count erhöhen, mit Semikolon)',
+            expected: 'count++;',
+            acceptedFormats: ['++count;', 'count += 1;', 'count = count + 1;'],
+            points: 2,
+            type: 'code',
+            codeCheck: true,
+            placeholder: 'C++-Anweisung eingeben'
+          }
+        ];
+        return {
+          id: nextId('c_coding', 'cpp_lambda_ref'),
+          categoryId: 'c_coding',
+          moduleId: 'm2',
+          topicId: TOPIC_MAP.lambdas,
+          title: 'Teil 2 (C++ Lückencode): Lambda mit Referenz-Capture (KGÜ 5.N.b)',
+          type: 'code',
+          codeCheck: true,
+          prompt: 'Ergänze die 3 Lücken im C++-Lambda (angelehnt an KGÜ 5.N.b), sodass alle Werte `x > limit` in `sum` aufsummiert und in `count` gezählt werden.',
+          code:
+            'int sum = 0, count = 0, limit = 10;\n' +
+            'std::for_each(v.begin(), v.end(), /* LÜCKE 1 */(int x) {\n' +
+            '    if (x > limit) {\n' +
+            '        /* LÜCKE 2 */\n' +
+            '        /* LÜCKE 3 */\n' +
+            '    }\n' +
+            '});',
+          options: null,
+          placeholder: 'C-Ausdruck / Codezeile eingeben',
+          expected: gaps.map((g) => g.expected).join(' | '),
+          expectedIndex: null,
+          acceptedFormats: [],
+          gaps,
+          explanation: 'Damit das Lambda `sum` und `count` von außen verändern darf, müssen beide per Referenz (`&sum`, `&count` oder `[&]`) erfasst werden; `limit` wird nur gelesen (Wert-Capture).',
+          scriptRef: 'Skript Kap. 4.5 · S. 118–119 (KGÜ 5.N.b)',
+          points: 7,
+          labPreset: null
+        };
+      }
+
+      const gaps = [
+        {
+          label: 'Lücke 1 (rein virtuelle Methode in abstrakter Basisklasse, mit Semikolon)',
+          expected: 'virtual double area() const = 0;',
+          acceptedFormats: ['virtual double area() = 0;'],
+          points: 3,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'Methodendeklaration eingeben'
+        },
+        {
+          label: 'Lücke 2 (Schlüsselwort zur Überschreibungsprüfung)',
+          expected: 'override',
+          acceptedFormats: [],
+          points: 2,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'C++-Schlüsselwort eingeben'
+        },
+        {
+          label: 'Lücke 3 (unique_ptr auf Circle(r) erzeugen, mit Semikolon)',
+          expected: 'std::make_unique<Circle>(r);',
+          acceptedFormats: ['make_unique<Circle>(r);', 'std::unique_ptr<Shape>(new Circle(r));'],
+          points: 2,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'Smart-Pointer-Erzeugung eingeben'
+        }
+      ];
+      return {
+        id: nextId('c_coding', 'cpp_oop_virtual'),
+        categoryId: 'c_coding',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.polymorphism,
+        title: 'Teil 2 (C++ Lückencode): Abstrakte Klasse, `override` & `unique_ptr`',
+        type: 'code',
+        codeCheck: true,
+        prompt: 'Ergänze die 3 Lücken für dynamische Polymorphie mit abstrakter Basisklasse `Shape` und `std::unique_ptr` (WS-26/27-C++-Stoff).',
+        code:
+          'class Shape {\n' +
+          'public:\n' +
+          '    virtual ~Shape() = default;\n' +
+          '    /* LÜCKE 1 */\n' +
+          '};\n\n' +
+          'class Circle : public Shape {\n' +
+          '    double r;\n' +
+          'public:\n' +
+          '    Circle(double rad) : r(rad) {}\n' +
+          '    double area() const /* LÜCKE 2 */ { return 3.14159 * r * r; }\n' +
+          '};\n\n' +
+          'std::unique_ptr<Shape> s = /* LÜCKE 3 */',
+        options: null,
+        placeholder: 'C-Ausdruck / Codezeile eingeben',
+        expected: gaps.map((g) => g.expected).join(' | '),
+        expectedIndex: null,
+        acceptedFormats: [],
+        gaps,
+        explanation: 'Eine rein virtuelle Methode (`= 0`) macht `Shape` abstrakt. `override` prüft zur Compile-Zeit die Signatur. `std::make_unique<Circle>(r)` erzeugt den Smart Pointer sicher ohne rohes `new`.',
+        scriptRef: 'Skript Kap. 3.3 & 5.4 · S. 70–73, 146–152',
+        points: 7,
+        labPreset: null
+      };
+    },
+
+    // 10. KGÜ 11.P.a: Iterative TreeTraverse with explicit Stack (3 multi-gaps)
+    function genCCodeTreeStackIter(_rng) {
+      const gaps = [
+        {
+          label: 'Lücke 1 (Geschwisterknoten auf dem Stack sichern, mit Semikolon)',
+          expected: 'Push(cur->pSibling);',
+          acceptedFormats: [],
+          points: 3,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'Push-Aufruf eingeben'
+        },
+        {
+          label: 'Lücke 2 (zum ersten Kindknoten absteigen, mit Semikolon)',
+          expected: 'cur = cur->pFirstSon;',
+          acceptedFormats: [],
+          points: 2,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'Zeiger-Zuweisung eingeben'
+        },
+        {
+          label: 'Lücke 3 (nächsten offenen Knoten vom Stack holen, ohne Klammern)',
+          expected: 'cur = Pop()',
+          acceptedFormats: ['(cur = Pop()) != NULL'],
+          points: 2,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'Pop-Ausdruck eingeben'
+        }
+      ];
+      return {
+        id: nextId('c_coding', 'tree_stack_iter'),
+        categoryId: 'c_coding',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.algo_design,
+        title: 'Teil 2 (C-Lückencode): Rekursion → Iteration mit Stack (KGÜ 11.P.a)',
+        type: 'code',
+        codeCheck: true,
+        prompt: 'Ergänze die 3 Lücken in der iterativen `TreeTraverse`-Funktion (Child-Sibling-Baum aus KGÜ 11.P.a), die mithilfe von `Push`/`Pop` den Zielknoten `target` sucht.',
+        code:
+          'int TreeTraverse(Node *cur, Node *target) {\n' +
+          '    while (cur != target) {\n' +
+          '        if (cur->pSibling) {\n' +
+          '            /* LÜCKE 1 */\n' +
+          '        }\n' +
+          '        if (cur->pFirstSon) {\n' +
+          '            /* LÜCKE 2 */\n' +
+          '        } else if (/* LÜCKE 3 */) {\n' +
+          '            continue;\n' +
+          '        } else {\n' +
+          '            return 0;\n' +
+          '        }\n' +
+          '    }\n' +
+          '    return 1;\n' +
+          '}',
+        options: null,
+        placeholder: 'C-Ausdruck / Codezeile eingeben',
+        expected: gaps.map((g) => g.expected).join(' | '),
+        expectedIndex: null,
+        acceptedFormats: [],
+        gaps,
+        explanation: 'Um Rekursion iterativ nachzubauen, legt man offene Alternativen (`cur->pSibling`) auf den Stack (`Push`), steigt zuerst nach `cur->pFirstSon` ab und holt in Sackgassen den letzten gesicherten Knoten per `cur = Pop()` zurück.',
+        scriptRef: 'Skript Kap. 8.2 & 11.1 · S. 242–250, 317–323 (KGÜ 11.P.a)',
+        points: 7,
+        labPreset: null
+      };
     }
   ];
 
@@ -3208,39 +4661,39 @@
     const exam = [];
 
     if (total === 20) {
-      // Realistic 90-pt GGI 1 exam: 16 Teil-1 questions across all 8 Teil-1 categories (~54-62 P.)
-      // + 4 distinct Teil-2 c_coding questions (28-32 P.) -> ~84-94 P. (~90 P.)
-      // m1 (4): 2 pointers_memory + 2 bits_control
+      // Realistic 90-pt RWTH GGI 1 exam: 16 Teil-1 questions across all 8 Teil-1 categories
+      // + 4 distinct Teil-2 c_coding blocks (with multi-gap partial credit) -> ~84-94 P. (~90 P.)
+      // m1 (4): Call-Stack/Memory + Pointer/SmartPtr + 3-stage Bit-Chain + Shift/Macro
+      exam.push(buildUniqueForCategory('pointers_memory', seenPrompts, r, 'stack_mem'));
       exam.push(buildUniqueForCategory('pointers_memory', seenPrompts, r));
-      exam.push(buildUniqueForCategory('pointers_memory', seenPrompts, r));
-      exam.push(buildUniqueForCategory('bits_control', seenPrompts, r));
-      exam.push(buildUniqueForCategory('bits_control', seenPrompts, r));
+      exam.push(buildUniqueForCategory('bits_control', seenPrompts, r, 'chain'));
+      exam.push(buildUniqueForCategory('bits_control', seenPrompts, r, 'shift_macro'));
 
-      // m2 Teil 1 (2): 2 distinct stdout-Challenge templates
-      const codeIndices = shuffle(r, Array.from({ length: CODE_OUTPUT_GENERATORS.length }, (_, i) => i)).slice(0, 2);
-      codeIndices.forEach((idx) => {
-        exam.push(buildUniqueForCategory('code_output', seenPrompts, r, idx));
-      });
+      // m2 Teil 1 (2): 1 classic C trap (Nested Loop / Pointer Loop / Macro) + 1 WS 26/27 C++ trap
+      const cClassicPool = [5, 6, 7, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 21];
+      const cppPool = [0, 1, 2, 3, 4, 8, 14, 20];
+      exam.push(buildUniqueForCategory('code_output', seenPrompts, r, pick(r, cClassicPool)));
+      exam.push(buildUniqueForCategory('code_output', seenPrompts, r, pick(r, cppPool)));
 
-      // m3 (5): 1 Quicksort + 1 Heapsort + 2 binsearch_fastpow + 1 complexity
+      // m3 (5): 1 Quicksort + 1 Heapsort + 1 binsearch_fastpow + 2 complexity (loop + theory)
       exam.push(buildUniqueForCategory('quicksort', seenPrompts, r, 'qs'));
       exam.push(buildUniqueForCategory('quicksort', seenPrompts, r, 'hs'));
       exam.push(buildUniqueForCategory('binsearch_fastpow', seenPrompts, r));
-      exam.push(buildUniqueForCategory('binsearch_fastpow', seenPrompts, r));
-      exam.push(buildUniqueForCategory('complexity', seenPrompts, r));
+      exam.push(buildUniqueForCategory('complexity', seenPrompts, r, 'loop'));
+      exam.push(buildUniqueForCategory('complexity', seenPrompts, r, 'theory'));
 
-      // m4 (5): 3 trees_linear + 2 graphs_design (at least 1 high-yield Dijkstra/Kruskal)
-      exam.push(buildUniqueForCategory('trees_linear', seenPrompts, r));
-      exam.push(buildUniqueForCategory('trees_linear', seenPrompts, r));
-      exam.push(buildUniqueForCategory('trees_linear', seenPrompts, r));
-      exam.push(buildUniqueForCategory('graphs_design', seenPrompts, r, 'heavy'));
-      exam.push(buildUniqueForCategory('graphs_design', seenPrompts, r, 'heavy'));
+      // m4 (5): 1 linear (Queue/Ringpuffer) + 1 tree (BST/AVL) + 1 light graph (DFS/BFS/AdjMatrix) + 1 Dijkstra + 1 Kruskal
+      exam.push(buildUniqueForCategory('trees_linear', seenPrompts, r, 'linear'));
+      exam.push(buildUniqueForCategory('trees_linear', seenPrompts, r, 'tree'));
+      exam.push(buildUniqueForCategory('graphs_design', seenPrompts, r, 'light'));
+      exam.push(buildUniqueForCategory('graphs_design', seenPrompts, r, 'dijkstra'));
+      exam.push(buildUniqueForCategory('graphs_design', seenPrompts, r, 'kruskal'));
 
-      // Teil 2 (4): 4 distinct c_coding questions (28-32 P.)
-      const codingIndices = shuffle(r, Array.from({ length: C_CODING_GENERATORS.length }, (_, i) => i)).slice(0, 4);
-      codingIndices.forEach((idx) => {
-        exam.push(buildUniqueForCategory('c_coding', seenPrompts, r, idx));
-      });
+      // Teil 2 (4): 1x maxProduct/Opt + 1x Codescape XOR + 1x Codescape Queue + 1x C++/List/Malloc/TreeStack
+      exam.push(buildUniqueForCategory('c_coding', seenPrompts, r, pick(r, [0, 1])));
+      exam.push(buildUniqueForCategory('c_coding', seenPrompts, r, 2));
+      exam.push(buildUniqueForCategory('c_coding', seenPrompts, r, 3));
+      exam.push(buildUniqueForCategory('c_coding', seenPrompts, r, pick(r, [4, 5, 6, 7, 8, 9])));
 
       return exam;
     }
@@ -3397,16 +4850,86 @@
     return out.trim();
   }
 
+  function normalizeEdgeSequence(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return '';
+    // Match undirected edge pairs like A-B, A--B, {A,B}, (A,B), 1-2, etc.
+    const edgeRe = /[\{\(\[]?\s*([a-z0-9]+)\s*(?:--|-|,)\s*([a-z0-9]+)\s*[\}\)\]]?/gi;
+    const edges = [];
+    let match;
+    while ((match = edgeRe.exec(s)) !== null) {
+      const a = match[1].toLowerCase();
+      const b = match[2].toLowerCase();
+      edges.push(a <= b ? `${a}-${b}` : `${b}-${a}`);
+    }
+    return edges.join(' ');
+  }
+
   function checkAnswer(question, rawUserAnswer) {
     if (!question || typeof question !== 'object') {
-      return { correct: false, normalizedUser: '', expectedDisplay: '' };
+      return { correct: false, normalizedUser: '', expectedDisplay: '', earnedPoints: 0, maxPoints: 0 };
     }
 
+    const maxPoints = Number(question.points) || 0;
     const expectedDisplay = question.expected != null ? String(question.expected) : '';
 
-    if (rawUserAnswer === null || rawUserAnswer === undefined) {
-      return { correct: false, normalizedUser: '', expectedDisplay };
+    // Multi-gap questions with per-gap partial credit (Teil 2 Dynexite-style)
+    if (Array.isArray(question.gaps) && question.gaps.length > 0) {
+      const userParts = Array.isArray(rawUserAnswer)
+        ? rawUserAnswer
+        : rawUserAnswer == null
+          ? []
+          : String(rawUserAnswer).split('|');
+
+      let earnedPoints = 0;
+      let totalGapPoints = 0;
+      const gapResults = question.gaps.map((g, i) => {
+        const gPts = Number(g.points) || 1;
+        totalGapPoints += gPts;
+        const singleQ = {
+          type: g.type || question.type || 'code',
+          codeCheck: g.codeCheck !== undefined ? g.codeCheck : Boolean(question.codeCheck),
+          expected: g.expected,
+          acceptedFormats: Array.isArray(g.acceptedFormats) ? g.acceptedFormats : [],
+          caseSensitive: g.caseSensitive,
+          points: gPts
+        };
+        const sub = checkAnswer(singleQ, userParts[i] != null ? userParts[i] : '');
+        const ptsGot = sub.correct ? gPts : 0;
+        earnedPoints += ptsGot;
+        return {
+          label: g.label || `Lücke ${i + 1}`,
+          correct: sub.correct,
+          normalizedUser: sub.normalizedUser,
+          expectedDisplay: sub.expectedDisplay,
+          pointsEarned: ptsGot,
+          pointsMax: gPts
+        };
+      });
+
+      const allCorrect = earnedPoints === totalGapPoints && totalGapPoints > 0;
+      return {
+        correct: allCorrect,
+        partial: earnedPoints > 0 && !allCorrect,
+        earnedPoints,
+        maxPoints: totalGapPoints,
+        gapResults,
+        normalizedUser: gapResults.map((r) => r.normalizedUser || '–').join(' | '),
+        expectedDisplay
+      };
     }
+
+    if (rawUserAnswer === null || rawUserAnswer === undefined) {
+      return { correct: false, normalizedUser: '', expectedDisplay, earnedPoints: 0, maxPoints };
+    }
+
+    const wrapResult = (correct, normalizedUser) => ({
+      correct,
+      normalizedUser,
+      expectedDisplay,
+      earnedPoints: correct ? maxPoints : 0,
+      maxPoints
+    });
 
     // Multiple Choice
     if (question.type === 'mc') {
@@ -3418,38 +4941,26 @@
       if (typeof rawUserAnswer === 'number') {
         const valid = Number.isInteger(rawUserAnswer) && rawUserAnswer >= 0 && rawUserAnswer < options.length;
         const chosen = valid ? options[rawUserAnswer] : String(rawUserAnswer);
-        return {
-          correct: valid && rawUserAnswer === expectedIdx,
-          normalizedUser: chosen,
-          expectedDisplay
-        };
+        return wrapResult(valid && rawUserAnswer === expectedIdx, chosen);
       }
 
       const trimmed = collapseSpaces(rawUserAnswer);
       if (!trimmed) {
-        return { correct: false, normalizedUser: '', expectedDisplay };
+        return wrapResult(false, '');
       }
 
       const lower = trimmed.toLowerCase();
       // 1. Check if rawUserAnswer matches any option text directly (avoids index/option collisions like '1' vs index 1)
       const matchedOptIdx = options.findIndex((opt) => collapseSpaces(opt).toLowerCase() === lower);
       if (matchedOptIdx !== -1) {
-        return {
-          correct: matchedOptIdx === expectedIdx,
-          normalizedUser: options[matchedOptIdx],
-          expectedDisplay
-        };
+        return wrapResult(matchedOptIdx === expectedIdx, options[matchedOptIdx]);
       }
 
       // 2. Otherwise check 0-based index string "0".."3"
       if (/^[0-9]+$/.test(trimmed)) {
         const idx = Number(trimmed);
         if (idx >= 0 && idx < options.length) {
-          return {
-            correct: idx === expectedIdx,
-            normalizedUser: options[idx],
-            expectedDisplay
-          };
+          return wrapResult(idx === expectedIdx, options[idx]);
         }
       }
 
@@ -3457,20 +4968,16 @@
       if (/^[a-d]$/i.test(trimmed)) {
         const idx = lower.charCodeAt(0) - 97;
         if (idx >= 0 && idx < options.length) {
-          return {
-            correct: idx === expectedIdx,
-            normalizedUser: options[idx],
-            expectedDisplay
-          };
+          return wrapResult(idx === expectedIdx, options[idx]);
         }
       }
 
-      return { correct: false, normalizedUser: trimmed, expectedDisplay };
+      return wrapResult(false, trimmed);
     }
 
     const userRawStr = String(rawUserAnswer).trim();
     if (!userRawStr) {
-      return { correct: false, normalizedUser: '', expectedDisplay };
+      return wrapResult(false, '');
     }
 
     const candidates = [expectedDisplay].concat(
@@ -3484,19 +4991,11 @@
         for (let i = 0; i < candidates.length; i++) {
           const candNum = parseStrictNumber(candidates[i]);
           if (candNum !== null && Math.abs(userNum - candNum) < 1e-9) {
-            return {
-              correct: true,
-              normalizedUser: String(userNum),
-              expectedDisplay
-            };
+            return wrapResult(true, String(userNum));
           }
         }
       }
-      return {
-        correct: false,
-        normalizedUser: collapseSpaces(userRawStr),
-        expectedDisplay
-      };
+      return wrapResult(false, collapseSpaces(userRawStr));
     }
 
     // C-Code gap questions (whitespace-forgiving around operators, strict on syntax/case/semicolons)
@@ -3504,18 +5003,22 @@
       const normUser = normalizeCCode(userRawStr);
       for (let i = 0; i < candidates.length; i++) {
         if (normUser && normUser === normalizeCCode(candidates[i])) {
-          return {
-            correct: true,
-            normalizedUser: collapseSpaces(userRawStr),
-            expectedDisplay
-          };
+          return wrapResult(true, collapseSpaces(userRawStr));
         }
       }
-      return {
-        correct: false,
-        normalizedUser: collapseSpaces(userRawStr),
-        expectedDisplay
-      };
+      return wrapResult(false, collapseSpaces(userRawStr));
+    }
+
+    // Undirected edge-sequence questions (e.g. Kruskal MST edge list u-v == v-u)
+    if (question.edgeSequenceCheck) {
+      const normUserEdges = normalizeEdgeSequence(userRawStr);
+      for (let i = 0; i < candidates.length; i++) {
+        const normCandEdges = normalizeEdgeSequence(candidates[i]);
+        if (normCandEdges && normUserEdges === normCandEdges) {
+          return wrapResult(true, collapseSpaces(userRawStr));
+        }
+      }
+      return wrapResult(false, collapseSpaces(userRawStr));
     }
 
     // Text questions (sequences, hex, binary, O-notation, C/C++ stdout)
@@ -3526,7 +5029,7 @@
     for (let i = 0; i < candidates.length; i++) {
       const cand = collapseSpaces(candidates[i]);
       if (question.caseSensitive ? userCollapsed === cand : userLower === cand.toLowerCase()) {
-        return { correct: true, normalizedUser: userCollapsed, expectedDisplay };
+        return wrapResult(true, userCollapsed);
       }
     }
 
@@ -3537,11 +5040,7 @@
       if (userHex !== null) {
         for (let i = 0; i < hexCandidates.length; i++) {
           if (userHex === parseHexValue(hexCandidates[i])) {
-            return {
-              correct: true,
-              normalizedUser: formatHex8(userHex),
-              expectedDisplay
-            };
+            return wrapResult(true, formatHex8(userHex));
           }
         }
       }
@@ -3554,7 +5053,7 @@
       if (userBin !== null) {
         for (let i = 0; i < binCandidates.length; i++) {
           if (userBin === normalizeBinary(binCandidates[i])) {
-            return { correct: true, normalizedUser: userBin, expectedDisplay };
+            return wrapResult(true, userBin);
           }
         }
       }
@@ -3566,7 +5065,7 @@
       const userBigO = normalizeBigO(userRawStr);
       for (let i = 0; i < bigOCandidates.length; i++) {
         if (userBigO === normalizeBigO(bigOCandidates[i])) {
-          return { correct: true, normalizedUser: userCollapsed, expectedDisplay };
+          return wrapResult(true, userCollapsed);
         }
       }
     }
@@ -3577,35 +5076,31 @@
       for (let i = 0; i < candidates.length; i++) {
         const candSeq = normalizeSequence(candidates[i]);
         if (candSeq && userSeq === candSeq) {
-          return { correct: true, normalizedUser: userSeq, expectedDisplay };
+          return wrapResult(true, userSeq);
         }
       }
     }
 
-    return {
-      correct: false,
-      normalizedUser: userCollapsed,
-      expectedDisplay
-    };
+    return wrapResult(false, userCollapsed);
   }
 
   // ---------------------------------------------------------------------------
-  // RWTH Grade Estimation
+  // RWTH Grade Estimation (Official GGI 1 90-pt scale: 45.0 P. = 4,0 -> 82.5 P. = 1,0)
   // ---------------------------------------------------------------------------
 
   function estimateGrade(scoreRatio) {
     const r = Number.isFinite(scoreRatio) ? Math.max(0, Math.min(1, scoreRatio)) : 0;
     const scale = [
-      { min: 0.95, grade: '1,0', description: 'sehr gut' },
-      { min: 0.90, grade: '1,3', description: 'sehr gut' },
-      { min: 0.85, grade: '1,7', description: 'gut' },
-      { min: 0.80, grade: '2,0', description: 'gut' },
-      { min: 0.75, grade: '2,3', description: 'gut' },
-      { min: 0.70, grade: '2,7', description: 'befriedigend' },
-      { min: 0.65, grade: '3,0', description: 'befriedigend' },
-      { min: 0.60, grade: '3,3', description: 'befriedigend' },
-      { min: 0.55, grade: '3,7', description: 'ausreichend' },
-      { min: 0.50, grade: '4,0', description: 'ausreichend' }
+      { min: 82.5 / 90, grade: '1,0', description: 'sehr gut' },
+      { min: 78.8 / 90, grade: '1,3', description: 'sehr gut' },
+      { min: 75.0 / 90, grade: '1,7', description: 'gut' },
+      { min: 71.3 / 90, grade: '2,0', description: 'gut' },
+      { min: 67.5 / 90, grade: '2,3', description: 'gut' },
+      { min: 63.8 / 90, grade: '2,7', description: 'befriedigend' },
+      { min: 60.0 / 90, grade: '3,0', description: 'befriedigend' },
+      { min: 56.3 / 90, grade: '3,3', description: 'befriedigend' },
+      { min: 50.6 / 90, grade: '3,7', description: 'ausreichend' },
+      { min: 45.0 / 90, grade: '4,0', description: 'ausreichend' }
     ];
     const hit = scale.find((row) => r >= row.min);
     const passed = r >= 0.50;

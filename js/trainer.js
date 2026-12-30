@@ -30,9 +30,20 @@
 
   function formatQuizCode(code) {
     return GGI1.UI.escHtml(code || '').replace(
-      /\/\*\s*LÜCKE\s*\*\//g,
-      '<span class="code-gap-marker">/* LÜCKE */</span>'
+      /\/\*\s*LÜCKE(?:\s+\d+)?\s*\*\//g,
+      '<span class="code-gap-marker">$&</span>'
     );
+  }
+
+  function hasMultiGaps(q) {
+    return Boolean(q && Array.isArray(q.gaps) && q.gaps.length > 0);
+  }
+
+  function isAnswerProvided(q, rawAns) {
+    if (hasMultiGaps(q)) {
+      return Array.isArray(rawAns) && rawAns.some((v) => String(v || '').trim() !== '');
+    }
+    return rawAns !== undefined && rawAns !== null && String(rawAns).trim() !== '';
   }
 
   function getCategoryLabel(catId) {
@@ -235,16 +246,26 @@
     const storeRes = STORE.recordDrillResult(q, check.correct);
 
     if (isMistakeMode) {
-      state.mistakeUserAnswer = typeof rawAnswer === 'number' && q.options ? q.options[rawAnswer] : String(rawAnswer || '');
+      state.mistakeUserAnswer = Array.isArray(rawAnswer)
+        ? rawAnswer.slice()
+        : typeof rawAnswer === 'number' && q.options
+          ? q.options[rawAnswer]
+          : String(rawAnswer || '');
       state.mistakeSelectedIdx = typeof selectedIdx === 'number' ? selectedIdx : null;
       state.mistakeResult = Object.assign({}, check, storeRes);
       if (check.correct && storeRes.removedFromMistakes) {
         showToast('Gelöst! Aufgabe aus der Fehler-Queue entfernt.', 'ok');
+      } else if (check.partial) {
+        showToast('Teilpunkte (' + check.earnedPoints + ' / ' + check.maxPoints + ' P.) – bleibt bis 100 % in der Fehler-Queue.', 'warn');
       } else if (!check.correct) {
         showToast('Noch nicht ganz, Aufgabe bleibt in der Fehler-Queue.', 'warn');
       }
     } else {
-      state.drillUserAnswer = typeof rawAnswer === 'number' && q.options ? q.options[rawAnswer] : String(rawAnswer || '');
+      state.drillUserAnswer = Array.isArray(rawAnswer)
+        ? rawAnswer.slice()
+        : typeof rawAnswer === 'number' && q.options
+          ? q.options[rawAnswer]
+          : String(rawAnswer || '');
       state.drillSelectedIdx = typeof selectedIdx === 'number' ? selectedIdx : null;
       state.drillResult = Object.assign({}, check, storeRes);
       state.drillSessionCount += 1;
@@ -253,6 +274,8 @@
         if (storeRes.removedFromMistakes) {
           showToast('Richtig und aus der Fehler-Queue entfernt.', 'ok');
         }
+      } else if (check.partial) {
+        showToast('Teilpunkte (' + check.earnedPoints + ' / ' + check.maxPoints + ' P.) – zur Fehler-Queue hinzugefügt.', 'warn');
       } else if (storeRes.addedToMistakes) {
         showToast('Aufgabe zur Fehler-Queue hinzugefügt.', 'warn');
       }
@@ -311,15 +334,16 @@
 
     exam.questions.forEach((q, idx) => {
       const rawAns = exam.answers[idx];
-      const hasAnswer = rawAns !== undefined && rawAns !== null && String(rawAns).trim() !== '';
+      const hasAnswer = isAnswerProvided(q, rawAns);
+      const pts = Number(q.points) || 3;
       const check = hasAnswer
         ? QUIZZES.checkAnswer(q, rawAns)
-        : { correct: false, normalizedUser: '', expectedDisplay: String(q.expected || '') };
+        : { correct: false, partial: false, earnedPoints: 0, maxPoints: pts, normalizedUser: '', expectedDisplay: String(q.expected || '') };
 
-      const pts = Number(q.points) || 3;
+      const earned = typeof check.earnedPoints === 'number' ? check.earnedPoints : (check.correct ? pts : 0);
       maxPoints += pts;
+      totalPoints += earned;
       if (check.correct) {
-        totalPoints += pts;
         correctCount += 1;
       }
 
@@ -329,8 +353,8 @@
       }
       moduleBreakdown[mod].maxScore += pts;
       moduleBreakdown[mod].total += 1;
+      moduleBreakdown[mod].score += earned;
       if (check.correct) {
-        moduleBreakdown[mod].score += pts;
         moduleBreakdown[mod].correct += 1;
       }
 
@@ -339,7 +363,7 @@
           topicPerformance[q.topicId] = { correct: 0, total: 0 };
         }
         topicPerformance[q.topicId].total += 1;
-        if (check.correct) topicPerformance[q.topicId].correct += 1;
+        if (check.correct || (pts > 0 && earned / pts >= 0.5)) topicPerformance[q.topicId].correct += 1;
       }
 
       // Record mistakes & drill stats cleanly in STORE
@@ -353,7 +377,7 @@
         rawAnswer: rawAns,
         hasAnswer,
         check,
-        pointsEarned: check.correct ? pts : 0,
+        pointsEarned: earned,
         pointsMax: pts
       });
     });
@@ -457,6 +481,49 @@
           })
           .join('') +
         '</div>';
+    } else if (hasMultiGaps(q)) {
+      const vals = Array.isArray(opts.userAnswer) ? opts.userAnswer : [];
+      answerHtml =
+        '<form class="multi-gap-form" data-action="' +
+        opts.submitAction +
+        '">' +
+        '<div class="multi-gap-list">' +
+        q.gaps
+          .map((g, gIdx) => {
+            const inputId = gIdx === 0 ? 'trainer-answer-input' : 'trainer-gap-input-' + gIdx;
+            const ph = g.placeholder || 'C-Ausdruck eingeben';
+            return (
+              '<div class="multi-gap-row">' +
+              '<label class="multi-gap-label" for="' +
+              inputId +
+              '">' +
+              '<span>' +
+              formatInlineCode(g.label || 'Lücke ' + (gIdx + 1)) +
+              '</span>' +
+              '<span class="badge badge--neutral">' +
+              (g.points || 1) +
+              ' P.</span>' +
+              '</label>' +
+              '<input id="' +
+              inputId +
+              '" name="gap_' +
+              gIdx +
+              '" type="text" class="text-input text-input--mono code-gap-input" value="' +
+              GGI1.UI.escHtml(vals[gIdx] || '') +
+              '" placeholder="' +
+              GGI1.UI.escHtml(ph) +
+              '" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"' +
+              (checked ? ' disabled' : '') +
+              '>' +
+              '</div>'
+            );
+          })
+          .join('') +
+        '</div>' +
+        (!checked
+          ? '<div class="answer-row" style="margin-top:8px;"><button type="submit" class="btn btn--primary">Alle Lücken prüfen <span class="kbd" style="background:rgba(255,255,255,0.18);border-color:rgba(255,255,255,0.3);color:inherit;">Enter</span></button></div>'
+          : '') +
+        '</form>';
     } else {
       const isCodeGap = q.type === 'code' || q.categoryId === 'c_coding';
       const placeholder = q.placeholder || (isCodeGap ? 'C-Ausdruck eingeben' : 'Antwort eingeben …');
@@ -482,7 +549,46 @@
 
     let feedbackHtml = '';
     if (checked && result) {
-      const boxCls = result.correct ? 'feedback-box feedback-box--ok' : 'feedback-box feedback-box--danger';
+      const boxCls = result.correct
+        ? 'feedback-box feedback-box--ok'
+        : result.partial
+          ? 'feedback-box feedback-box--warn'
+          : 'feedback-box feedback-box--danger';
+      const gapReviewHtml =
+        Array.isArray(result.gapResults) && result.gapResults.length > 0
+          ? '<div class="gap-result-list">' +
+            result.gapResults
+              .map(
+                (gr) =>
+                  '<div class="gap-result-item ' +
+                  (gr.correct ? 'is-ok' : 'is-bad') +
+                  '">' +
+                  '<div class="gap-result-head">' +
+                  '<span>' +
+                  GGI1.UI.svgIcon(gr.correct ? 'check' : 'x', 'icon--xs') +
+                  ' ' +
+                  formatInlineCode(gr.label) +
+                  '</span>' +
+                  '<span class="badge ' +
+                  (gr.correct ? 'badge--ok' : 'badge--danger') +
+                  '">' +
+                  gr.pointsEarned +
+                  ' / ' +
+                  gr.pointsMax +
+                  ' P.</span>' +
+                  '</div>' +
+                  (!gr.correct
+                    ? '<div class="gap-result-diff">Deine Eingabe: <code class="mono">' +
+                      GGI1.UI.escHtml(gr.normalizedUser || '–') +
+                      '</code> · Erwartet: <code class="mono"><strong>' +
+                      GGI1.UI.escHtml(gr.expectedDisplay) +
+                      '</strong></code></div>'
+                    : '') +
+                  '</div>'
+              )
+              .join('') +
+            '</div>'
+          : '';
       feedbackHtml =
         '<div class="' +
         boxCls +
@@ -493,20 +599,23 @@
         ' ' +
         (result.correct
           ? opts.okHeading || 'Korrekt gelöst!'
-          : opts.wrongHeading || 'Nicht korrekt – Musterlösung prüfen') +
+          : result.partial
+            ? 'Teilweise korrekt (' + result.earnedPoints + ' / ' + result.maxPoints + ' P.)'
+            : opts.wrongHeading || 'Nicht korrekt – Musterlösung prüfen') +
         '</span>' +
         (q.scriptRef ? '<span class="badge badge--neutral">' + GGI1.UI.escHtml(q.scriptRef) + '</span>' : '') +
         '</div>' +
-        (!result.correct
-          ? '<div class="metric-pair" style="justify-content:flex-start;gap:18px;flex-wrap:wrap;">' +
-            '<span>Deine Antwort: <code class="mono">' +
-            GGI1.UI.escHtml(result.normalizedUser || opts.userAnswer || '–') +
-            '</code></span>' +
-            '<span>Erwartet: <code class="mono"><strong>' +
-            GGI1.UI.escHtml(result.expectedDisplay) +
-            '</strong></code></span>' +
-            '</div>'
-          : '') +
+        (gapReviewHtml ||
+          (!result.correct
+            ? '<div class="metric-pair" style="justify-content:flex-start;gap:18px;flex-wrap:wrap;">' +
+              '<span>Deine Antwort: <code class="mono">' +
+              GGI1.UI.escHtml(result.normalizedUser || (Array.isArray(opts.userAnswer) ? opts.userAnswer.join(' | ') : opts.userAnswer) || '–') +
+              '</code></span>' +
+              '<span>Erwartet: <code class="mono"><strong>' +
+              GGI1.UI.escHtml(result.expectedDisplay) +
+              '</strong></code></span>' +
+              '</div>'
+            : '')) +
         '<div class="feedback-body">' +
         formatMultiline(q.explanation) +
         '</div>' +
@@ -849,7 +958,7 @@
         '<div class="sheet-header">' +
         '<div>' +
         '<h2>90-Minuten Dynexite-Simulation</h2>' +
-        '<p class="sheet-subtitle">Prüfungsnahe Simulation mit 20 Aufgaben (~90 P.) aus Teil 1 (Theorie, Algorithmen &amp; Datenstrukturen) und Teil 2 (C-Lückencode), echtem 90:00-Countdown, RWTH-Notenschätzung und automatischer Markierung schwacher Themen (&lt; 50 %).</p>' +
+        '<p class="sheet-subtitle">Prüfungsnahe Simulation mit 20 Aufgaben (~90 P.) aus Teil 1 (Theorie, Algorithmen &amp; Datenstrukturen) und Teil 2 (C/C++-Lückencode mit Teilpunkten pro Lücke), echtem 90:00-Countdown, offiziellem RWTH-Notenschlüssel und automatischer Markierung schwacher Themen (&lt; 50 %).</p>' +
         '</div>' +
         '</div>' +
         '<div class="exam-grade-box" style="margin-bottom:16px;">' +
@@ -882,7 +991,7 @@
       let flaggedCount = 0;
       for (let i = 0; i < total; i++) {
         const a = exam.answers[i];
-        if (a !== undefined && a !== null && String(a).trim() !== '') answeredCount++;
+        if (isAnswerProvided(exam.questions[i], a)) answeredCount++;
         if (exam.flagged[i]) flaggedCount++;
       }
       const unansweredCount = total - answeredCount;
@@ -938,6 +1047,40 @@
             })
             .join('') +
           '</div>';
+      } else if (hasMultiGaps(q)) {
+        const vals = Array.isArray(curAnswer) ? curAnswer : [];
+        inputHtml =
+          '<div class="multi-gap-list">' +
+          q.gaps
+            .map((g, gIdx) => {
+              const inputId = gIdx === 0 ? 'exam-answer-input' : 'exam-gap-input-' + gIdx;
+              const ph = g.placeholder || 'C-Ausdruck eingeben';
+              return (
+                '<div class="multi-gap-row">' +
+                '<label class="multi-gap-label" for="' +
+                inputId +
+                '">' +
+                '<span>' +
+                formatInlineCode(g.label || 'Lücke ' + (gIdx + 1)) +
+                '</span>' +
+                '<span class="badge badge--neutral">' +
+                (g.points || 1) +
+                ' P.</span>' +
+                '</label>' +
+                '<input id="' +
+                inputId +
+                '" type="text" class="text-input text-input--mono code-gap-input" data-action="exam-gap-input" data-gap-idx="' +
+                gIdx +
+                '" value="' +
+                GGI1.UI.escHtml(vals[gIdx] || '') +
+                '" placeholder="' +
+                GGI1.UI.escHtml(ph) +
+                '" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">' +
+                '</div>'
+              );
+            })
+            .join('') +
+          '</div>';
       } else {
         const isCodeGap = q.type === 'code' || q.categoryId === 'c_coding';
         const placeholder = q.placeholder || (isCodeGap ? 'C-Ausdruck eingeben' : 'Antwort eingeben …');
@@ -957,9 +1100,9 @@
       }
 
       const navBtnsHtml = exam.questions
-        .map((_item, qIdx) => {
+        .map((itemQ, qIdx) => {
           const a = exam.answers[qIdx];
-          const hasA = a !== undefined && a !== null && String(a).trim() !== '';
+          const hasA = isAnswerProvided(itemQ, a);
           const cls = ['exam-nav-btn'];
           if (qIdx === idx) cls.push('is-current');
           else if (hasA) cls.push('is-answered');
@@ -1124,6 +1267,46 @@
                 ? q.options[item.rawAnswer]
                 : item.check.normalizedUser || String(item.rawAnswer)
               : 'Keine Antwort';
+            const isPartial = Boolean(item.check.partial);
+            const badgeCls = item.check.correct ? 'badge--ok' : isPartial ? 'badge--warn' : 'badge--danger';
+            const badgeText = item.check.correct
+              ? 'Richtig (+' + item.pointsEarned + ' P.)'
+              : isPartial
+                ? 'Teilpunkte (+' + item.pointsEarned + ' / ' + item.pointsMax + ' P.)'
+                : 'Falsch (0 / ' + item.pointsMax + ' P.)';
+            const reviewGapsHtml =
+              Array.isArray(item.check.gapResults) && item.check.gapResults.length > 0
+                ? '<div class="gap-result-list" style="margin-bottom:8px;">' +
+                  item.check.gapResults
+                    .map(
+                      (gr) =>
+                        '<div class="gap-result-item ' +
+                        (gr.correct ? 'is-ok' : 'is-bad') +
+                        '">' +
+                        '<div class="gap-result-head">' +
+                        '<span>' +
+                        GGI1.UI.svgIcon(gr.correct ? 'check' : 'x', 'icon--xs') +
+                        ' ' +
+                        formatInlineCode(gr.label) +
+                        '</span>' +
+                        '<span class="badge ' +
+                        (gr.correct ? 'badge--ok' : 'badge--danger') +
+                        '">' +
+                        gr.pointsEarned +
+                        ' / ' +
+                        gr.pointsMax +
+                        ' P.</span>' +
+                        '</div>' +
+                        '<div class="gap-result-diff">Deine Eingabe: <code class="mono">' +
+                        GGI1.UI.escHtml(gr.normalizedUser || '–') +
+                        '</code> · Musterlösung: <code class="mono"><strong>' +
+                        GGI1.UI.escHtml(gr.expectedDisplay) +
+                        '</strong></code></div>' +
+                        '</div>'
+                    )
+                    .join('') +
+                  '</div>'
+                : '';
             return (
               '<div class="exam-review-item">' +
               '<div class="topic-top">' +
@@ -1135,9 +1318,9 @@
               '</strong>' +
               '<div class="topic-meta">' +
               '<span class="badge ' +
-              (item.check.correct ? 'badge--ok' : 'badge--danger') +
+              badgeCls +
               '">' +
-              (item.check.correct ? 'Richtig (+' + item.pointsEarned + ' P.)' : 'Falsch (0 / ' + item.pointsMax + ' P.)') +
+              badgeText +
               '</span>' +
               '<span class="badge badge--neutral">' +
               GGI1.UI.escHtml(getCategoryLabel(q.categoryId)) +
@@ -1158,14 +1341,15 @@
               '</p>' +
               (q.code ? '<pre class="quiz-code"><code>' + formatQuizCode(q.code) + '</code></pre>' : '') +
               '<div class="well">' +
-              '<div class="metric-pair" style="justify-content:flex-start;gap:18px;flex-wrap:wrap;margin-bottom:6px;">' +
-              '<span>Deine Antwort: <code class="mono">' +
-              GGI1.UI.escHtml(userDisp) +
-              '</code></span>' +
-              '<span>Musterlösung: <code class="mono"><strong>' +
-              GGI1.UI.escHtml(item.check.expectedDisplay) +
-              '</strong></code></span>' +
-              '</div>' +
+              (reviewGapsHtml ||
+                '<div class="metric-pair" style="justify-content:flex-start;gap:18px;flex-wrap:wrap;margin-bottom:6px;">' +
+                  '<span>Deine Antwort: <code class="mono">' +
+                  GGI1.UI.escHtml(userDisp) +
+                  '</code></span>' +
+                  '<span>Musterlösung: <code class="mono"><strong>' +
+                  GGI1.UI.escHtml(item.check.expectedDisplay) +
+                  '</strong></code></span>' +
+                  '</div>') +
               '<div class="feedback-body">' +
               formatMultiline(q.explanation) +
               '</div>' +
@@ -1230,7 +1414,7 @@
       ' von ' +
       sum.totalQuestions +
       ')</h3>' +
-      '<div class="segmented" role="group" aria-label="Review filtern">' +
+      '<div class="segmented" role="group" aria-label="Review filtern" data-seg-id="exam-review-filter">' +
       '<button type="button" class="segmented-btn' +
       (exam.reviewFilter === 'all' ? ' is-active' : '') +
       '" data-action="exam-review-filter" data-filter="all">Alle (' +
@@ -1261,7 +1445,7 @@
 
     const modeTabsHtml =
       '<div class="lab-toolbar">' +
-      '<div class="segmented" role="tablist" aria-label="Trainer-Modus">' +
+      '<div class="segmented" role="tablist" aria-label="Trainer-Modus" data-seg-id="trainer-mode">' +
       '<button type="button" role="tab" class="segmented-btn' +
       (state.mode === 'drill' ? ' is-active' : '') +
       '" aria-selected="' +
@@ -1296,6 +1480,9 @@
     else bodyHtml = renderExamMode();
 
     containerEl.innerHTML = '<div class="trainer-shell">' + modeTabsHtml + bodyHtml + '</div>';
+    if (GGI1.MOTION && typeof GGI1.MOTION.syncSegmented === 'function') {
+      GGI1.MOTION.syncSegmented(containerEl);
+    }
 
     if (state.shouldFocusInput) {
       state.shouldFocusInput = false;
@@ -1553,6 +1740,16 @@
       e.preventDefault();
       const action = form.getAttribute('data-action');
       if (action === 'drill-submit' || action === 'mistake-submit') {
+        const gapInputs = form.querySelectorAll('input[name^="gap_"]');
+        if (gapInputs.length > 0) {
+          const vals = Array.from(gapInputs).map((el) => el.value || '');
+          if (!vals.some((v) => String(v).trim() !== '')) {
+            showToast('Bitte fülle mindestens eine Lücke aus.', 'warn');
+            return;
+          }
+          evaluateActiveQuestion(vals, null);
+          return;
+        }
         const val = form.elements.answer ? form.elements.answer.value : '';
         if (!String(val).trim()) {
           showToast('Bitte gib zuerst eine Antwort ein.', 'warn');
@@ -1563,6 +1760,21 @@
     });
 
     containerEl.addEventListener('input', (e) => {
+      const gapInp = e.target.closest('[data-action="exam-gap-input"]');
+      if (gapInp && state.exam && state.exam.status === 'running') {
+        const curIdx = state.exam.currentIndex;
+        const q = state.exam.questions[curIdx];
+        const gIdx = Number(gapInp.getAttribute('data-gap-idx'));
+        if (!Number.isNaN(gIdx) && hasMultiGaps(q)) {
+          const arr = Array.isArray(state.exam.answers[curIdx])
+            ? state.exam.answers[curIdx].slice()
+            : Array(q.gaps.length).fill('');
+          arr[gIdx] = gapInp.value;
+          state.exam.answers[curIdx] = arr;
+          saveActiveExam();
+        }
+        return;
+      }
       const inp = e.target.closest('[data-action="exam-text-input"]');
       if (!inp || !state.exam || state.exam.status !== 'running') return;
       state.exam.answers[state.exam.currentIndex] = inp.value;

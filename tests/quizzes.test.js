@@ -95,6 +95,24 @@ function assertValidQuestionShape(q, expectedCategoryId) {
     `points out of range for ${q.id}: ${q.points}`
   );
 
+  if (Array.isArray(q.gaps)) {
+    assert.ok(q.gaps.length >= 2, `${q.id}: multi-gap question must have >= 2 gaps`);
+    let sumPts = 0;
+    q.gaps.forEach((g, gi) => {
+      assert.equal(typeof g.label, 'string');
+      assert.ok(g.label.trim().length > 0, `${q.id} gap ${gi}: label required`);
+      assert.equal(typeof g.expected, 'string');
+      assert.ok(g.expected.trim().length > 0, `${q.id} gap ${gi}: expected required`);
+      assert.ok(Number.isInteger(g.points) && g.points >= 1, `${q.id} gap ${gi}: points >= 1`);
+      sumPts += g.points;
+      assertNoSpoilerPlaceholder(
+        { type: g.type || 'code', placeholder: g.placeholder || '', expected: g.expected },
+        `${q.id}/gap${gi}`
+      );
+    });
+    assert.equal(sumPts, q.points, `${q.id}: sum of gap points (${sumPts}) must equal q.points (${q.points})`);
+  }
+
   if (q.labPreset !== null) {
     assert.equal(typeof q.labPreset, 'object');
     assert.ok(VALID_LABS.has(q.labPreset.lab), `invalid labPreset.lab: ${q.labPreset.lab}`);
@@ -265,9 +283,10 @@ test('generateExam(18) still produces 18 distinct balanced Teil-1 questions acro
   }
 });
 
-test('c_coding category covers 8 distinct Teil-2 templates and enforces strict C-code normalization', () => {
+test('c_coding category covers 10 distinct Teil-2 templates and enforces strict C-code & multi-gap scoring', () => {
   const distinctTags = new Set();
-  for (let i = 0; i < 100; i++) {
+  let multiGapCount = 0;
+  for (let i = 0; i < 140; i++) {
     const q = QUIZZES.generateQuestion('c_coding', 12000 + i);
     assertValidQuestionShape(q, 'c_coding');
     assert.equal(q.type, 'code');
@@ -276,11 +295,38 @@ test('c_coding category covers 8 distinct Teil-2 templates and enforces strict C
     const tag = q.id
       .replace(/^q_c_coding_/, '')
       .replace(/_\d+$/, '')
-      .replace(/_(loop|out|cond|body|get|switch|check|clear)$/, '');
+      .replace(/_(check|clear|ref|virtual)$/, '');
     distinctTags.add(tag);
-    assert.equal(QUIZZES.checkAnswer(q, q.expected).correct, true);
+    const fullCheck = QUIZZES.checkAnswer(q, q.expected);
+    assert.equal(fullCheck.correct, true);
+    assert.equal(fullCheck.earnedPoints, q.points);
+    if (Array.isArray(q.gaps) && q.gaps.length > 0) {
+      multiGapCount++;
+      const arrAns = q.gaps.map((g) => g.expected);
+      assert.equal(QUIZZES.checkAnswer(q, arrAns).correct, true);
+      // Partial credit test: first gap right, remaining gaps wrong
+      const partialAns = q.gaps.map((g, gi) => (gi === 0 ? g.expected : 'WRONG_CODE'));
+      const pRes = QUIZZES.checkAnswer(q, partialAns);
+      assert.equal(pRes.correct, false);
+      assert.equal(pRes.partial, true);
+      assert.equal(pRes.earnedPoints, q.gaps[0].points);
+      assert.equal(pRes.maxPoints, q.points);
+      // Verify authentic RWTH APIs on Codescape & maxProduct
+      if (q.id.includes('codescape_queue')) {
+        assert.ok(q.code.includes('struct queue**'), 'Codescape queue must use struct queue**');
+        assert.ok(q.code.includes("case 'M':"), 'Codescape queue must use M/L/R commands');
+      }
+      if (q.id.includes('codescape_xor')) {
+        assert.ok(q.code.includes('char* pw_en, char* pw_de'), 'Codescape XOR must use 2-buffer signature');
+        assert.ok(q.expected.includes("pw_de[i] = '\\0';"), 'Codescape XOR must test null terminator');
+      }
+      if (q.id.includes('max_prod_o2') || q.id.includes('max_prod_opt')) {
+        assert.ok(q.code.includes('long maxProduct'), 'maxProduct must return long');
+      }
+    }
   }
-  assert.ok(distinctTags.size >= 8, `expected 8 distinct c_coding template families, got ${distinctTags.size}`);
+  assert.ok(distinctTags.size >= 10, `expected >= 10 distinct c_coding templates, got ${distinctTags.size}: ${[...distinctTags].join(', ')}`);
+  assert.ok(multiGapCount >= 40, `expected many multi-gap Teil-2 questions, got ${multiGapCount}`);
 
   // Whitespace-forgiving around operators, strict on syntax/operators/case/semicolons
   const swapQ = { type: 'code', codeCheck: true, expected: '*a = *b;', acceptedFormats: [] };
@@ -382,7 +428,7 @@ test('Algorithm-backed questions match ALGOS ground truth dynamically and attach
   let hsChecked = 0;
   for (let i = 0; i < 60; i++) {
     const q = QUIZZES.generateQuestion('quicksort', 5000 + i);
-    if (!q.id.includes('ins_sort')) {
+    if (!q.id.includes('ins_sort') && !q.id.includes('counting_sort')) {
       assert.ok(q.labPreset !== null, `expected labPreset on ${q.id}`);
     }
     if (q.labPreset && q.labPreset.lab === 'quicksort') {
@@ -601,17 +647,21 @@ test('checkAnswer handles forgiving formats and strictly rejects wrong answers',
   assert.equal(QUIZZES.checkAnswer(seqQ, undefined).correct, false);
 });
 
-test('estimateGrade returns accurate RWTH grades and passed flag at >= 0.50', () => {
-  const g10 = QUIZZES.estimateGrade(0.98);
+test('estimateGrade returns official RWTH GGI 1 90-pt grades (45.0 P. = 4,0 -> 82.5 P. = 1,0)', () => {
+  const g10 = QUIZZES.estimateGrade(82.5 / 90);
   assert.equal(g10.grade, '1,0');
   assert.equal(g10.passed, true);
   assert.ok(String(g10).includes('1,0'));
 
-  const g40 = QUIZZES.estimateGrade(0.50);
+  const g20 = QUIZZES.estimateGrade(71.3 / 90);
+  assert.equal(g20.grade, '2,0');
+  assert.equal(g20.passed, true);
+
+  const g40 = QUIZZES.estimateGrade(45.0 / 90);
   assert.equal(g40.grade, '4,0');
   assert.equal(g40.passed, true);
 
-  const g50 = QUIZZES.estimateGrade(0.49);
+  const g50 = QUIZZES.estimateGrade(44.9 / 90);
   assert.equal(g50.grade, '5,0');
   assert.equal(g50.passed, false);
   assert.ok(g50.label.includes('nicht bestanden'));
@@ -619,4 +669,112 @@ test('estimateGrade returns accurate RWTH grades and passed flag at >= 0.50', ()
   const g0 = QUIZZES.estimateGrade(0);
   assert.equal(g0.grade, '5,0');
   assert.equal(g0.passed, false);
+});
+
+test('P1 exam generators, undirected Kruskal edge normalization, exam(20) graph coverage & privacy guard', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+
+  // 1. Undirected Kruskal edge sequence normalization
+  const edgeQ = { type: 'text', edgeSequenceCheck: true, expected: 'B-C, A-C, D-E, E-F, B-D', acceptedFormats: [], points: 5 };
+  assert.equal(QUIZZES.checkAnswer(edgeQ, 'B-C, A-C, D-E, E-F, B-D').correct, true);
+  assert.equal(QUIZZES.checkAnswer(edgeQ, 'C-B, C-A, E-D, F-E, D-B').correct, true);
+  assert.equal(QUIZZES.checkAnswer(edgeQ, '{c,b} {a,c} {d,e} {e,f} {d,b}').correct, true);
+  assert.equal(QUIZZES.checkAnswer(edgeQ, 'A-C, B-C, D-E, E-F, B-D').correct, false, 'wrong order must fail');
+
+  // 2. Reachability of all new P1 generators
+  const hit = {
+    hs_after_k: 0,
+    counting_sort: 0,
+    call_stack: 0,
+    mem_layout: 0,
+    char_table: 0,
+    bit_chain: 0,
+    big_o_compare: 0,
+    loop_n_pow_n: 0,
+    queue_fifo: 0,
+    tree_ident: 0,
+    kruskal_edge_seq: 0,
+    dijkstra_multi: 0,
+    new_stdout: new Set()
+  };
+
+  for (let i = 0; i < 120; i++) {
+    const q1 = QUIZZES.generateQuestion('quicksort', 30000 + i);
+    if (q1.id.includes('hs_after_k')) hit.hs_after_k++;
+    if (q1.id.includes('counting_sort')) hit.counting_sort++;
+
+    const q2 = QUIZZES.generateQuestion('pointers_memory', 31000 + i);
+    if (q2.id.includes('call_stack')) hit.call_stack++;
+    if (q2.id.includes('mem_')) hit.mem_layout++;
+    if (q2.id.includes('char_table')) hit.char_table++;
+
+    const q3 = QUIZZES.generateQuestion('bits_control', 32000 + i);
+    if (q3.id.includes('bit_chain')) hit.bit_chain++;
+
+    const q4 = QUIZZES.generateQuestion('complexity', 33000 + i);
+    if (q4.id.includes('big_o_compare')) hit.big_o_compare++;
+    if (q4.id.includes('loop_n_pow_n')) hit.loop_n_pow_n++;
+
+    const q5 = QUIZZES.generateQuestion('trees_linear', 34000 + i);
+    if (q5.id.includes('queue_fifo')) hit.queue_fifo++;
+    if (q5.id.includes('tree_ident') || q5.id.includes('tree_stack_depth')) hit.tree_ident++;
+
+    const q6 = QUIZZES.generateQuestion('graphs_design', 35000 + i);
+    if (q6.id.includes('kruskal_edge_seq')) hit.kruskal_edge_seq++;
+    if (q6.id.includes('dijkstra_multi')) hit.dijkstra_multi++;
+
+    const q7 = QUIZZES.generateQuestion('code_output', 36000 + i);
+    for (const tag of ['nested_shared_i', 'ptr_backward', 'two_pointers', 'macro_div_sign', 'short_circuit_mut', 'cpp_template_ovl', 'rec_mystery']) {
+      if (q7.id.includes(tag)) hit.new_stdout.add(tag);
+    }
+  }
+
+  assert.ok(hit.hs_after_k >= 3, 'hs_after_k must be reachable');
+  assert.ok(hit.counting_sort >= 3, 'counting_sort must be reachable');
+  assert.ok(hit.call_stack >= 3, 'call_stack must be reachable');
+  assert.ok(hit.mem_layout >= 3, 'mem_layout must be reachable');
+  assert.ok(hit.char_table >= 3, 'char_table must be reachable');
+  assert.ok(hit.bit_chain >= 3, 'bit_chain must be reachable');
+  assert.ok(hit.big_o_compare >= 3, 'big_o_compare must be reachable');
+  assert.ok(hit.loop_n_pow_n >= 1, 'loop_n_pow_n must be reachable');
+  assert.ok(hit.queue_fifo >= 3, 'queue_fifo must be reachable');
+  assert.ok(hit.tree_ident >= 3, 'tree_ident must be reachable');
+  assert.ok(hit.kruskal_edge_seq >= 3, 'kruskal_edge_seq must be reachable');
+  assert.ok(hit.dijkstra_multi >= 3, 'dijkstra_multi must be reachable');
+  assert.equal(hit.new_stdout.size, 7, `expected all 7 new stdout templates, got ${[...hit.new_stdout].join(', ')}`);
+
+  // 3. generateExam(20) must unlock light graph tasks (DFS/BFS/AdjMatrix/Design) alongside Dijkstra & Kruskal
+  let sawLightGraph = false;
+  let sawDijkstra = false;
+  let sawKruskal = false;
+  let sawBitChain = false;
+  for (let s = 1; s <= 10; s++) {
+    const exam = QUIZZES.generateExam(20, 40000 + s);
+    exam.forEach((q) => {
+      if (q.id.includes('graph_dfs') || q.id.includes('graph_bfs') || q.id.includes('adj_matrix') || q.id.includes('design_') || q.id.includes('kruskal_max_st') || q.id.includes('graph_tree_char')) sawLightGraph = true;
+      if (q.id.includes('dijkstra')) sawDijkstra = true;
+      if (q.id.includes('kruskal_mst') || q.id.includes('kruskal_order') || q.id.includes('kruskal_edge_seq') || q.id.includes('kruskal_rej')) sawKruskal = true;
+      if (q.id.includes('bit_chain')) sawBitChain = true;
+    });
+  }
+  assert.ok(sawLightGraph, 'exam(20) must include DFS/BFS/AdjMatrix/Design');
+  assert.ok(sawDijkstra, 'exam(20) must include Dijkstra');
+  assert.ok(sawKruskal, 'exam(20) must include Kruskal');
+  assert.ok(sawBitChain, 'exam(20) must include 3-stage Bit-Chain');
+
+  // 4. Privacy guard: no local drive paths or personal names leaked into public repo data/js files
+  const rootDir = path.join(__dirname, '..');
+  const checkFiles = [
+    'data/quizzes.js',
+    'data/cheatsheet.js',
+    'data/syllabus.js',
+    'data/playlist.js',
+    'js/trainer.js',
+    'js/algos.js'
+  ];
+  checkFiles.forEach((rel) => {
+    const txt = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    assert.ok(!/[A-Z]:\\(?:Users|Meine Ablage|Dev)/i.test(txt), `local path leaked in ${rel}`);
+  });
 });

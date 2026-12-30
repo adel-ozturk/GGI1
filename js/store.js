@@ -507,7 +507,10 @@
       explanation: question.explanation || '',
       scriptRef: question.scriptRef || '',
       points: typeof question.points === 'number' ? question.points : 3,
-      labPreset: question.labPreset ? deepClone(question.labPreset) : null
+      labPreset: question.labPreset ? deepClone(question.labPreset) : null,
+      ...(question.codeCheck ? { codeCheck: true } : {}),
+      ...(question.edgeSequenceCheck ? { edgeSequenceCheck: true } : {}),
+      ...(Array.isArray(question.gaps) && question.gaps.length ? { gaps: deepClone(question.gaps) } : {})
     };
   }
 

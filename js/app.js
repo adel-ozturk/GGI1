@@ -365,6 +365,7 @@
       btn90.classList.toggle('is-active', uiState.timerMinutes === 90);
       btn90.setAttribute('aria-pressed', uiState.timerMinutes === 90 ? 'true' : 'false');
     }
+    if (wrap) syncSegmented(wrap);
   }
 
   function stopFocusTimer() {
@@ -1478,7 +1479,7 @@
       '</div>' +
       '</div>' +
       '</div>' +
-      '<div class="segmented segmented--full" role="tablist" aria-label="Episoden-Bereiche">' +
+      '<div class="segmented segmented--full" role="tablist" aria-label="Episoden-Bereiche" data-seg-id="course-subtab">' +
       '<button type="button" role="tab" class="segmented-btn' +
       (uiState.courseSubTab === 'script' ? ' is-active' : '') +
       '" aria-selected="' +
@@ -1510,6 +1511,7 @@
       renderCourseSubPanel(activeEp, storeState) +
       '</div>' +
       '</div>';
+    syncSegmented(el);
   }
 
   /* =========================================================================
@@ -1720,6 +1722,8 @@
             '<div class="topic-actions">' +
             '<div class="mastery-group" role="group" aria-label="Lernstand für ' +
             GGI1.UI.escHtml(t.title) +
+            '" data-seg-id="mastery-' +
+            GGI1.UI.escHtml(t.id) +
             '">' +
             [
               { val: 0, label: 'Offen' },
@@ -1810,6 +1814,7 @@
         })
         .join('') +
       '</div>';
+    syncSegmented(host);
   }
 
   function renderKgueListHtml(storeState) {
@@ -1910,7 +1915,7 @@
 
     const subTabsHtml =
       '<div class="lab-toolbar">' +
-      '<div class="segmented" role="tablist" aria-label="Nachschlagewerk wählen">' +
+      '<div class="segmented" role="tablist" aria-label="Nachschlagewerk wählen" data-seg-id="ref-tab">' +
       '<button type="button" role="tab" class="segmented-btn' +
       (uiState.refTab === 'traps' ? ' is-active' : '') +
       '" aria-selected="' +
@@ -2154,7 +2159,7 @@
 
     const topSegmentHtml =
       '<div class="lab-toolbar">' +
-      '<div class="segmented" role="tablist" aria-label="Lernplan-Bereich wählen">' +
+      '<div class="segmented" role="tablist" aria-label="Lernplan-Bereich wählen" data-seg-id="syl-segment">' +
       '<button type="button" role="tab" class="segmented-btn' +
       (uiState.sylSegment === 'topics' ? ' is-active' : '') +
       '" aria-selected="' +
@@ -2250,7 +2255,7 @@
         '</div>' +
         '</div>' +
         '<div class="lab-toolbar" style="margin-bottom:12px;">' +
-        '<div class="segmented" role="group" aria-label="Modul filtern">' +
+        '<div class="segmented" role="group" aria-label="Modul filtern" data-seg-id="syl-module">' +
         moduleBtns +
         '</div>' +
         '<div class="search-wrap">' +
@@ -2302,6 +2307,7 @@
     if (uiState.sylSegment === 'topics') {
       renderSyllabusTopicsOnly();
     }
+    syncSegmented(el);
   }
 
   /* =========================================================================
@@ -2507,9 +2513,18 @@
       '</div>';
   }
 
+  let dialogClosingTimer = null;
+
   function openSyncDialog() {
     const dialog = document.getElementById('sync-dialog');
     if (!dialog) return;
+    if (dialogClosingTimer) {
+      clearTimeout(dialogClosingTimer);
+      dialogClosingTimer = null;
+    }
+    dialog.classList.remove('is-closing');
+    dialog.style.transition = '';
+    dialog.style.transform = '';
     uiState.syncConfirmReset = false;
     renderSyncDialog();
     if (typeof dialog.showModal === 'function') {
@@ -2521,12 +2536,26 @@
 
   function closeSyncDialog() {
     const dialog = document.getElementById('sync-dialog');
-    if (!dialog) return;
-    if (typeof dialog.close === 'function' && dialog.open) {
-      dialog.close();
-    } else {
-      dialog.removeAttribute('open');
+    if (!dialog || !dialog.open) return;
+    if (dialogClosingTimer) return;
+    if (prefersReducedMotion() || typeof dialog.close !== 'function') {
+      dialog.classList.remove('is-closing');
+      dialog.style.transition = '';
+      dialog.style.transform = '';
+      if (typeof dialog.close === 'function') dialog.close();
+      else dialog.removeAttribute('open');
+      return;
     }
+    dialog.style.transition = '';
+    dialog.style.transform = '';
+    dialog.classList.add('is-closing');
+    dialogClosingTimer = setTimeout(() => {
+      dialogClosingTimer = null;
+      dialog.classList.remove('is-closing');
+      if (dialog.open && typeof dialog.close === 'function') {
+        dialog.close();
+      }
+    }, 190);
   }
 
   function saveSyncFormIfPresent() {
@@ -2556,8 +2585,247 @@
   }
 
   /* =========================================================================
-   * Fluid Motion: Scroll-Edge Topbar, Sliding Tab Pill & Mobile Rubber-Banding
+   * Fluid Motion: Press Feedback, Sliding Segmented Thumbs, Topbar & Rubber-Band
    * ========================================================================= */
+
+  const segThumbCache = new Map();
+  let lastInteractedSegId = null;
+  let lastInteractedAt = 0;
+  let skipNextSyllabusTopicRerender = false;
+  let skipNextKgueRerender = false;
+  let themeTransitionTimer = null;
+
+  function pulsePopClass(el, ms) {
+    if (!el || prefersReducedMotion()) return;
+    el.classList.remove('is-popping');
+    void el.offsetWidth;
+    el.classList.add('is-popping');
+    setTimeout(() => el.classList.remove('is-popping'), ms || 260);
+  }
+
+  function initPressFeedback() {
+    const PRESS_SELECTOR =
+      'button:not(:disabled), a.btn, a.chip, a.resource-link, a.video-open-link, a.video-poster, label.btn, .kgue-check';
+    let activePress = null;
+
+    function releasePress(immediate) {
+      if (!activePress) return;
+      const cur = activePress;
+      activePress = null;
+      const elapsed = performance.now() - cur.startedAt;
+      const delay = immediate ? 0 : Math.max(0, 90 - elapsed);
+      if (delay <= 0) {
+        cur.el.classList.remove('is-pressed');
+      } else {
+        setTimeout(() => cur.el.classList.remove('is-pressed'), delay);
+      }
+    }
+
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        const target = e.target && e.target.closest ? e.target.closest(PRESS_SELECTOR) : null;
+        if (!target || target.disabled) return;
+
+        const segContainer = target.closest('[data-seg-id]');
+        if (segContainer) {
+          lastInteractedSegId = segContainer.getAttribute('data-seg-id');
+          lastInteractedAt = Date.now();
+        }
+
+        if (activePress && activePress.el !== target) {
+          releasePress(true);
+        }
+        target.classList.add('is-pressed');
+        activePress = {
+          el: target,
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          startedAt: performance.now()
+        };
+      },
+      { passive: true }
+    );
+
+    document.addEventListener(
+      'pointermove',
+      (e) => {
+        if (!activePress || e.pointerId !== activePress.pointerId) return;
+        const dx = e.clientX - activePress.startX;
+        const dy = e.clientY - activePress.startY;
+        if (dx * dx + dy * dy > 100) {
+          releasePress(true);
+        }
+      },
+      { passive: true }
+    );
+
+    document.addEventListener('pointerup', () => releasePress(false), { passive: true });
+    document.addEventListener('pointercancel', () => releasePress(true), { passive: true });
+  }
+
+  function getSegVariant(activeBtn) {
+    if (!activeBtn || !activeBtn.classList) return 'default';
+    if (activeBtn.classList.contains('mastery-btn--s0')) return 's0';
+    if (activeBtn.classList.contains('mastery-btn--s1')) return 's1';
+    if (activeBtn.classList.contains('mastery-btn--s2')) return 's2';
+    return 'default';
+  }
+
+  function syncSegmented(root, opts) {
+    const scope = root || document;
+    const instant = Boolean(opts && opts.instant);
+    const forceAnimate = Boolean(opts && opts.forceAnimate);
+    const containers = [];
+
+    if (scope && scope.nodeType === 1 && scope.hasAttribute('data-seg-id')) {
+      containers.push(scope);
+    }
+    if (scope && typeof scope.querySelectorAll === 'function') {
+      scope.querySelectorAll('[data-seg-id]').forEach((node) => containers.push(node));
+    }
+
+    const now = Date.now();
+    const reduce = prefersReducedMotion();
+
+    containers.forEach((container) => {
+      if (container.offsetParent === null) return;
+      const segId = container.getAttribute('data-seg-id');
+      if (!segId) return;
+
+      const active =
+        container.querySelector(':scope > .is-active') ||
+        container.querySelector(':scope > [aria-selected="true"]') ||
+        container.querySelector(':scope > [aria-pressed="true"]');
+      if (!active) return;
+
+      let thumb = container.querySelector(':scope > .seg-thumb');
+      if (!thumb) {
+        thumb = document.createElement('span');
+        thumb.className = 'seg-thumb';
+        thumb.setAttribute('aria-hidden', 'true');
+        container.insertBefore(thumb, container.firstChild);
+      }
+      container.classList.add('has-thumb');
+
+      const left = active.offsetLeft;
+      const top = active.offsetTop;
+      const width = active.offsetWidth;
+      const height = active.offsetHeight;
+      if (width <= 0 || height <= 0) return;
+
+      const variant = getSegVariant(active);
+      const prev = segThumbCache.get(segId);
+      const moved =
+        Boolean(prev) &&
+        (prev.left !== left || prev.top !== top || prev.width !== width || prev.height !== height);
+      const userTriggered =
+        forceAnimate || (segId === lastInteractedSegId && now - lastInteractedAt < 700);
+      const shouldAnimate = !instant && !reduce && moved && userTriggered;
+
+      if (shouldAnimate) {
+        thumb.classList.add('is-instant');
+        thumb.setAttribute('data-variant', prev.variant || variant);
+        thumb.style.width = prev.width + 'px';
+        thumb.style.height = prev.height + 'px';
+        thumb.style.transform = 'translate3d(' + prev.left + 'px, ' + prev.top + 'px, 0)';
+        thumb.classList.add('is-ready');
+        void thumb.offsetWidth;
+        thumb.classList.remove('is-instant');
+        thumb.setAttribute('data-variant', variant);
+        thumb.style.width = width + 'px';
+        thumb.style.height = height + 'px';
+        thumb.style.transform = 'translate3d(' + left + 'px, ' + top + 'px, 0)';
+      } else {
+        thumb.classList.add('is-instant');
+        thumb.setAttribute('data-variant', variant);
+        thumb.style.width = width + 'px';
+        thumb.style.height = height + 'px';
+        thumb.style.transform = 'translate3d(' + left + 'px, ' + top + 'px, 0)';
+        thumb.classList.add('is-ready');
+        void thumb.offsetWidth;
+        if (typeof global.requestAnimationFrame === 'function') {
+          global.requestAnimationFrame(() => thumb.classList.remove('is-instant'));
+        } else {
+          thumb.classList.remove('is-instant');
+        }
+      }
+
+      segThumbCache.set(segId, { left, top, width, height, variant });
+    });
+  }
+
+  function initDialogSwipeDismiss() {
+    const dialog = document.getElementById('sync-dialog');
+    if (!dialog) return;
+    const header = dialog.querySelector('.modal-header');
+    if (!header) return;
+
+    let dragging = false;
+    let startY = 0;
+    let lastY = 0;
+    let lastT = 0;
+    let velocity = 0;
+    let currentDy = 0;
+
+    header.addEventListener(
+      'touchstart',
+      (e) => {
+        if (global.innerWidth >= 640 || prefersReducedMotion() || !dialog.open || e.touches.length !== 1) {
+          return;
+        }
+        if (e.target && e.target.closest('button')) return;
+        dragging = true;
+        startY = e.touches[0].clientY;
+        lastY = startY;
+        lastT = performance.now();
+        velocity = 0;
+        currentDy = 0;
+        dialog.style.transition = 'none';
+      },
+      { passive: true }
+    );
+
+    header.addEventListener(
+      'touchmove',
+      (e) => {
+        if (!dragging || e.touches.length !== 1) return;
+        const y = e.touches[0].clientY;
+        const now = performance.now();
+        const dt = Math.max(now - lastT, 8);
+        velocity = (y - lastY) / dt;
+        lastY = y;
+        lastT = now;
+
+        const rawDy = y - startY;
+        currentDy = rawDy >= 0 ? rawDy : -Math.min(18, Math.abs(rawDy) * 0.22);
+        if (e.cancelable) e.preventDefault();
+        dialog.style.transform = 'translate3d(0, ' + currentDy.toFixed(1) + 'px, 0)';
+      },
+      { passive: false }
+    );
+
+    function endDrag() {
+      if (!dragging) return;
+      dragging = false;
+      if (currentDy > 90 || (currentDy > 28 && velocity > 0.35)) {
+        closeSyncDialog();
+      } else {
+        dialog.style.transition = 'transform 300ms cubic-bezier(0.32, 0.72, 0, 1)';
+        dialog.style.transform = 'translate3d(0, 0, 0)';
+        setTimeout(() => {
+          dialog.style.transition = '';
+          dialog.style.transform = '';
+        }, 320);
+      }
+      currentDy = 0;
+    }
+
+    header.addEventListener('touchend', endDrag, { passive: true });
+    header.addEventListener('touchcancel', endDrag, { passive: true });
+  }
 
   let topbarScrolledState = null;
 
@@ -2852,12 +3120,31 @@
       });
     });
 
-    global.addEventListener('resize', () => updateTabIndicator(false), { passive: true });
+    global.addEventListener(
+      'resize',
+      () => {
+        updateTabIndicator(false);
+        syncSegmented(document, { instant: true });
+      },
+      { passive: true }
+    );
 
     // Topbar utilities
     const themeToggle = document.getElementById('theme-toggle');
     if (themeToggle) {
       themeToggle.addEventListener('click', () => {
+        if (!prefersReducedMotion()) {
+          document.documentElement.classList.add('theme-transitioning');
+          themeToggle.classList.remove('is-cycling');
+          void themeToggle.offsetWidth;
+          themeToggle.classList.add('is-cycling');
+          if (themeTransitionTimer) clearTimeout(themeTransitionTimer);
+          themeTransitionTimer = setTimeout(() => {
+            document.documentElement.classList.remove('theme-transitioning');
+            themeToggle.classList.remove('is-cycling');
+            themeTransitionTimer = null;
+          }, 220);
+        }
         if (GGI1.STORE && typeof GGI1.STORE.cycleTheme === 'function') {
           GGI1.STORE.cycleTheme();
         }
@@ -3070,10 +3357,62 @@
         } else if (action === 'set-mastery') {
           const tId = btn.getAttribute('data-topic-id');
           const st = Number(btn.getAttribute('data-status'));
-          if (GGI1.STORE && tId) GGI1.STORE.setTopicStatus(tId, st);
+          if (GGI1.STORE && tId) {
+            const group = btn.closest('.mastery-group');
+            const row = btn.closest('.topic-row');
+            if (group) {
+              group.querySelectorAll('.mastery-btn').forEach((b) => {
+                const isAct = Number(b.getAttribute('data-status')) === st;
+                b.classList.toggle('is-active', isAct);
+                b.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+              });
+              syncSegmented(group, { forceAnimate: true });
+            }
+            skipNextSyllabusTopicRerender = true;
+            try {
+              GGI1.STORE.setTopicStatus(tId, st);
+            } finally {
+              skipNextSyllabusTopicRerender = false;
+            }
+            const leavesFilter =
+              (uiState.sylMastery === '0' || uiState.sylMastery === '1' || uiState.sylMastery === '2') &&
+              String(st) !== uiState.sylMastery;
+            if (leavesFilter) {
+              if (prefersReducedMotion()) {
+                renderSyllabusTopicsOnly();
+              } else {
+                setTimeout(() => {
+                  if (row) row.classList.add('is-exiting');
+                  setTimeout(() => renderSyllabusTopicsOnly(), 160);
+                }, 220);
+              }
+            }
+          }
         } else if (action === 'toggle-flag') {
           const tId = btn.getAttribute('data-topic-id');
-          if (GGI1.STORE && tId) GGI1.STORE.toggleTopicFlag(tId);
+          if (GGI1.STORE && tId) {
+            let nowFlagged = false;
+            skipNextSyllabusTopicRerender = true;
+            try {
+              nowFlagged = GGI1.STORE.toggleTopicFlag(tId);
+            } finally {
+              skipNextSyllabusTopicRerender = false;
+            }
+            const row = btn.closest('.topic-row');
+            if (row) row.classList.toggle('is-flagged', nowFlagged);
+            btn.classList.toggle('is-flagged', nowFlagged);
+            btn.setAttribute('aria-pressed', nowFlagged ? 'true' : 'false');
+            btn.innerHTML = GGI1.UI.svgIcon('flag', 'icon--xs') + (nowFlagged ? ' Markiert' : ' Markieren');
+            pulsePopClass(btn, 260);
+            if (uiState.sylMastery === 'flagged' && !nowFlagged) {
+              if (prefersReducedMotion()) {
+                renderSyllabusTopicsOnly();
+              } else {
+                if (row) row.classList.add('is-exiting');
+                setTimeout(() => renderSyllabusTopicsOnly(), 190);
+              }
+            }
+          }
         } else if (action === 'toggle-note') {
           const tId = btn.getAttribute('data-topic-id');
           if (tId) {
@@ -3083,7 +3422,21 @@
           }
         } else if (action === 'toggle-video') {
           const vId = btn.getAttribute('data-video-id');
-          if (GGI1.STORE && vId) GGI1.STORE.toggleVideo(vId);
+          if (GGI1.STORE && vId) {
+            let watched = false;
+            skipNextSyllabusTopicRerender = true;
+            try {
+              watched = GGI1.STORE.toggleVideo(vId);
+            } finally {
+              skipNextSyllabusTopicRerender = false;
+            }
+            const wrap = btn.closest('.resource-link--video');
+            if (wrap) wrap.classList.toggle('is-watched', watched);
+            btn.setAttribute('aria-pressed', watched ? 'true' : 'false');
+            btn.setAttribute('title', watched ? 'Als ungesehen markieren' : 'Als gesehen abhaken');
+            btn.innerHTML = GGI1.UI.svgIcon(watched ? 'check' : 'video', 'icon--xs');
+            pulsePopClass(btn, 260);
+          }
         } else if (action === 'open-lab') {
           const labId = btn.getAttribute('data-lab-id');
           if (GGI1.LAB && labId) GGI1.LAB.openPreset({ lab: labId });
@@ -3115,9 +3468,21 @@
         } else if (action === 'matrix-reveal') {
           const key = btn.getAttribute('data-cell-key');
           if (key) {
-            if (uiState.matrixRevealed.has(key)) uiState.matrixRevealed.delete(key);
+            const wasRevealed = uiState.matrixRevealed.has(key);
+            if (wasRevealed) uiState.matrixRevealed.delete(key);
             else uiState.matrixRevealed.add(key);
-            renderSyllabus();
+            const parts = key.split(':');
+            const rowObj = ((GGI1.CHEATSHEET && GGI1.CHEATSHEET.complexity) || []).find(
+              (r) => r.id === parts[0]
+            );
+            const val = rowObj && rowObj[parts[1]] ? rowObj[parts[1]] : '–';
+            const nowRevealed = !wasRevealed;
+            btn.classList.toggle('is-revealed', nowRevealed);
+            btn.classList.toggle('is-masked', !nowRevealed);
+            btn.setAttribute('aria-pressed', nowRevealed ? 'true' : 'false');
+            btn.setAttribute('title', nowRevealed ? 'Wieder verdecken' : 'Klicken zum Aufdecken');
+            btn.textContent = nowRevealed ? val : '?';
+            pulsePopClass(btn, 220);
           }
         } else if (action === 'matrix-reveal-all') {
           const cols = ['best', 'avg', 'worst', 'space', 'stable'];
@@ -3135,7 +3500,21 @@
         const chk = e.target.closest('[data-action="toggle-kgue"]');
         if (chk && GGI1.STORE) {
           const kId = chk.getAttribute('data-kgue-id');
-          if (kId) GGI1.STORE.toggleKgue(kId, chk.checked);
+          if (kId) {
+            skipNextKgueRerender = true;
+            try {
+              GGI1.STORE.toggleKgue(kId, chk.checked);
+            } finally {
+              skipNextKgueRerender = false;
+            }
+            const row = chk.closest('.kgue-row');
+            const statusBadge = row && row.querySelector('.topic-head .badge--ok, .topic-head .badge--info');
+            if (statusBadge) {
+              statusBadge.classList.toggle('badge--ok', chk.checked);
+              statusBadge.classList.toggle('badge--info', !chk.checked);
+              statusBadge.textContent = chk.checked ? 'Bearbeitet' : 'Verfügbar';
+            }
+          }
         }
       });
 
@@ -3398,9 +3777,9 @@
       } else if (uiState.activeView === 'syllabus') {
         if (reason === 'topicStatus' || reason === 'topicFlag' || reason === 'video' || reason === 'kgue') {
           updateSyllabusCountsOnly();
-          if (uiState.sylSegment === 'topics') {
+          if (uiState.sylSegment === 'topics' && !skipNextSyllabusTopicRerender) {
             renderSyllabusTopicsOnly();
-          } else if (uiState.sylSegment === 'kgue') {
+          } else if (uiState.sylSegment === 'kgue' && !skipNextKgueRerender) {
             const kgueHost = document.getElementById('syllabus-kgue-host');
             if (kgueHost) kgueHost.innerHTML = renderKgueListHtml(nextState);
           }
@@ -3434,16 +3813,27 @@
       GGI1.SYNC.initAutoSync();
     }
 
+    initPressFeedback();
+    initDialogSwipeDismiss();
     initScrollEdgeHeader();
     initMobileRubberBand();
     navigate('overview');
     if (typeof global.requestAnimationFrame === 'function') {
-      global.requestAnimationFrame(() => updateTabIndicator(false));
+      global.requestAnimationFrame(() => {
+        updateTabIndicator(false);
+        syncSegmented(document, { instant: true });
+      });
     } else {
       updateTabIndicator(false);
+      syncSegmented(document, { instant: true });
     }
     registerServiceWorker();
   }
+
+  GGI1.MOTION = {
+    syncSegmented,
+    initPressFeedback
+  };
 
   GGI1.APP = {
     navigate,

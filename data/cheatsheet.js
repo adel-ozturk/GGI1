@@ -68,9 +68,9 @@
         wrongCode:
           '// FALSCH: Annahme Kapazität == MAX oder first == last == 0\nq->first = 0;\nq->last  = 0; // kollidiert mit Überlauf-Prüfung (last == first)!',
         rightCode:
-          '// RICHTIG (Skript S. 259):\nvoid Init(queue* q) { q->first = 0; q->last = 1; }\nvoid Put(T* item, queue* q) {\n  if (q->last == q->first) overflow();\n  else { q->elems[q->last] = item; q->last = (q->last + 1) % MAX; }\n}\nT* Get(queue* q) {\n  q->first = (q->first + 1) % MAX;\n  if (q->first == q->last) underflow();\n  else return q->elems[q->first];\n}',
+          '// Skript S. 259 (kompakte Darstellung):\nvoid Init(queue* q) { q->first = 0; q->last = 1; }\nvoid Put(T* item, queue* q) {\n  if (q->last == q->first) overflow();\n  else { q->elems[q->last] = item; q->last = (q->last + 1) % MAX; }\n}\n// Defensive C-Version (wie im Labor, korrumpiert first bei Underflow nicht):\nT* Get(queue* q) {\n  int next = (q->first + 1) % MAX;\n  if (next == q->last) { underflow(); return NULL; }\n  q->first = next;\n  return q->elems[q->first];\n}',
         rule:
-          'Nach Init gilt first = 0, last = 1. Ein Ringpuffer der Array-Länge MAX fasst höchstens MAX − 1 aktive Elemente. Bei Put prüft man last == first VOR dem Schreiben; bei Get inkrementiert man first ZUERST.',
+          'Nach Init gilt first = 0, last = 1; Kapazität ist höchstens MAX − 1. Bei Put prüft man last == first VOR dem Schreiben. Hinweis: Im Skript-Pseudocode wird first vor dem Underflow-Check erhöht — in sauberem C prüft man erst next = (first + 1) % MAX == last, um first im Fehlerfall unverändert zu lassen.',
         labPreset: { lab: 'ringbuffer', preset: 'ringOpsDefault' }
       },
       {
@@ -259,6 +259,91 @@
         rule:
           'BLUE = fertig, GREEN = Kandidaten, ORANGE = genau eine Vorgänger-Kante pro nicht-Startknoten. Bei Relaxation in GREEN alte ORANGE-Kante ersetzen; bei negativen Kanten ist Dijkstra ungültig.',
         labPreset: { lab: 'graph', preset: 'graphDefault' }
+      },
+      {
+        id: 'trap_16',
+        num: 16,
+        title: 'Laufzeit-Stack (Call-Stack) & Rekursion → Iteration per Stack',
+        severity: 'hoch',
+        chapter: 'Kap. 4.1, 8.2 & 11.1 · KGÜ 11.P.a',
+        moduleId: 'm2',
+        summary:
+          'Jeder Funktionsaufruf legt einen Stack-Frame (Parameter, Rücksprungadresse, lokale Variablen) per LIFO oben auf. Beim return verschwindet der Frame wieder — bereits beendete Funktionen liegen NICHT mehr auf dem Stack!',
+        wrongCode:
+          '// FALSCH gedacht bei: main() { f1(); f2(); } (f2 ruft f3):\n// Annahme Stack bei f3: [main, f1, f2, f3] -> FALSCH!\n// f1() ist bereits zurückgekehrt und wurde gepoppt!',
+        rightCode:
+          '// RICHTIG (LIFO-Call-Stack):\n// Bei f3(): [main, f2, f3]\n// Rekursion -> Iteration (KGÜ 11.P.a TreeTraverse):\n// Offene Geschwister mit Push(cur->pSibling) merken,\n// zuerst zu cur->pFirstSon absteigen, sonst cur = Pop();',
+        rule:
+          'Immer exakt verfolgen, welche Funktionen bereits zurückgekehrt sind (LIFO-Pop!). Jede Rekursion lässt sich durch einen expliziten Stack (Push/Pop) in eine iterative while-Schleife umwandeln.',
+        labPreset: null
+      },
+      {
+        id: 'trap_17',
+        num: 17,
+        title: 'Stringtabellen `char a[][N]` vs. `char *b[]` & Nullterminator `\'\\0\'`',
+        severity: 'kritisch',
+        chapter: 'Kap. 5.1 · S. 123–128 (Verständnisfragen & Codescape)',
+        moduleId: 'm1',
+        summary:
+          'Ein 2D-char-Array kopiert alle Strings schreibbar in einen zusammenhängenden Block (sizeof = Zeilen × Spalten). Ein Zeiger-Array speichert nur Zeiger auf Read-Only-Stringliterale (sizeof = Zeilen × 8 Byte auf 64-Bit). Bei selbst erzeugten C-Strings darf `\'\\0\'` am Ende nie fehlen!',
+        wrongCode:
+          'char *b[2] = {"Hallo", "Welt"};\nb[0][0] = \'h\'; // UNDEFINIERTES VERHALTEN (Read-Only-Literal)!\n\n// Codescape XOR-Decrypt ohne Nullterminator:\nwhile (pw_en[i] != \'\\0\') { pw_de[i] = pw_en[i] ^ key; i++; }\n// FEHLER: pw_de[i] = \'\\0\'; vergessen!',
+        rightCode:
+          'char a[2][20] = {"Hallo", "Welt"}; // sizeof(a) == 40, schreibbar\nchar *b[2]    = {"Hallo", "Welt"}; // sizeof(b) == 16 (64-Bit), O(1)-Zeigertausch\n\n// Codescape XOR-Decrypt korrekt:\npw_de[i] = \'\\0\'; // zwingend nach der Schleife setzen!',
+        rule:
+          'char a[R][C]: R*C Byte, schreibbar, Tausch braucht strcpy. char *b[R]: R*sizeof(char*) Byte, Read-Only-Literale, Tausch in O(1) über Zeiger. Jeder C-String der Länge N braucht Platz N + 1 und `\'\\0\'` am Ende.',
+        labPreset: null
+      },
+      {
+        id: 'trap_18',
+        num: 18,
+        title: 'Doppelzeiger `struct queue**` / `struct node**` bei `get(&path)`',
+        severity: 'kritisch',
+        chapter: 'Kap. 3.3, 8.1 & 8.3 · Codescape & Listen',
+        moduleId: 'm4',
+        summary:
+          'Soll eine C-Funktion einen Zeiger beim Aufrufer verändern (z. B. den Kopfzeiger einer Queue oder verketteten Liste weitersetzen), reicht `struct queue*` nicht — es wird ein Doppelzeiger `struct queue**` benötigt.',
+        wrongCode:
+          '// FALSCH (Probeklausur Codescape):\nvoid run(struct queue* path) {\n  char* c = get(path); // COMPILERFEHLER: get erwartet struct queue**!\n}',
+        rightCode:
+          '// RICHTIG (Codescape & push_front):\nchar* get(struct queue** q);\nvoid run(struct queue* path) {\n  while (path) {\n    char* c = get(&path); // Adresse des Kopfzeigers übergeben!\n    switch (*c) { case \'M\': move(); break; ... }\n  }\n}',
+        rule:
+          'Wenn eine Funktion den Zeiger selbst umbiegen muss (`*head = neu;` oder `get(&path)`), immer die Adresse des Zeigers (`&path` / `&head`) als Doppelzeiger `T**` übergeben.',
+        labPreset: null
+      },
+      {
+        id: 'trap_19',
+        num: 19,
+        title: 'Speicherabbild: Stack vs. Heap (`malloc`) vs. Static Storage',
+        severity: 'hoch',
+        chapter: 'Kap. 3.3 & 4.1 · KGÜ 10.P.b',
+        moduleId: 'm1',
+        summary:
+          'Bei Speicherabbild-Aufgaben werden die drei Bereiche streng getrennt: globale/`static`-Variablen (und String-Literale) liegen im Static Storage, lokale Variablen & Parameter (auch lokale Zeiger!) auf dem Stack, und nur per `malloc`/`new` angeforderte Blöcke auf dem Heap.',
+        wrongCode:
+          '// FALSCH gedacht:\n// "int *p = malloc(sizeof(int)); -> p liegt auf dem Heap"\n// NEIN: Der Zeiger p selbst liegt auf dem STACK,\n//       nur das Ziel (*p) liegt auf dem HEAP!',
+        rightCode:
+          '// Speicherbereiche im Überblick (KGÜ 10.P.b):\n// Static Storage : globale Variablen, static-Variablen, String-Literale\n// Stack (LIFO)   : Parameter, Rücksprungadresse, lokale Variablen & Zeiger\n// Heap (dynamisch): malloc(n * sizeof(T)) / new -> lebt bis free() / delete',
+        rule:
+          'Immer unterscheiden zwischen der Zeigervariable selbst (liegt dort, wo sie deklariert wurde — meist Stack) und dem dynamischen Speicherblock auf dem Heap, auf den ihre Adresse zeigt.',
+        labPreset: null
+      },
+      {
+        id: 'trap_20',
+        num: 20,
+        title: 'Datei-I/O (`fopen`/`fgets`/`fclose`) & `qsort`-Comparator (GÜ 12)',
+        severity: 'hoch',
+        chapter: 'Globalübung 12 · Standardbibliothek `<stdio.h>` & `<stdlib.h>`',
+        moduleId: 'm2',
+        summary:
+          'In der Abschluss-Globalübung werden Dateizugriffe und die generische C-Sortierfunktion `qsort` behandelt. Typische Klausurfallen: fehlende `NULL`-Prüfung nach `fopen`, vergessenes `fclose`, sowie falsche Signatur/Casts im `qsort`-Comparator.',
+        wrongCode:
+          '// FALSCH: qsort-Comparator mit konkreten int*-Parametern\nint cmp(int *a, int *b) { return *a - *b; } // falsche Signatur!\n// UND: *a - *b kann bei großen negativen/positiven ints überlaufen!',
+        rightCode:
+          '// Datei-I/O Kurzreferenz:\nFILE *fp = fopen("daten.txt", "r");\nif (fp != NULL) {\n  char buf[128];\n  while (fgets(buf, sizeof(buf), fp) != NULL) { ... }\n  fclose(fp);\n}\n// qsort-Comparator (aufsteigend, überlaufsicher):\nint cmp(const void *a, const void *b) {\n  int x = *(const int*)a, y = *(const int*)b;\n  return (x > y) - (x < y); // <0, 0 oder >0\n}',
+        rule:
+          '`fopen` stets auf `NULL` prüfen und mit `fclose` schließen. Der `qsort`-Comparator hat immer die Signatur `int cmp(const void*, const void*)`, castet erst innen auf den Zieltyp und liefert `<0`, `0` oder `>0`.',
+        labPreset: null
       }
     ],
     complexity: [

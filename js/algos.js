@@ -451,6 +451,7 @@
     }
 
     // Phase 2: Extract Min to back (i = N down to 2) -> descending order
+    const extractSnapshots = [];
     for (let end = N; end > 1; end--) {
       const minVal = A[1];
       const backVal = A[end];
@@ -469,6 +470,11 @@
       });
 
       sink(1, end - 1, 'extract');
+      extractSnapshots.push({
+        step: N - end + 1,
+        heapSize: end - 1,
+        array: A.slice(1)
+      });
     }
 
     const sorted = A.slice(1);
@@ -489,6 +495,7 @@
       codeLines: HEAPSORT_CODE.slice(),
       steps,
       heapAfterBuild,
+      extractSnapshots,
       sorted,
       stats
     };

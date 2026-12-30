@@ -436,3 +436,17 @@ test('Browser script load attaches window.GGI1.ALGOS with all presets', () => {
   }
 });
 
+test('Official mock exam verification vectors: Quicksort k=1 (3rd call) & Min-Heapsort extractSnapshots[2]', () => {
+  const qs = ALGOS.quicksortTrace([22, 47, 81, 89, 79, 93, 60, 80, 71, 8, 73, 59]);
+  assert.equal(qs.partitionCalls[0].returnedK, 3);
+  assert.equal(qs.partitionCalls[1].returnedK, 0);
+  assert.equal(qs.partitionCalls[2].returnedK, 1);
+
+  const hs = ALGOS.heapsortTrace([47, 71, 60, 79, 93, 89, 80, 81]);
+  assert.deepEqual(hs.heapAfterBuild, [47, 71, 60, 79, 93, 89, 80, 81]);
+  assert.ok(Array.isArray(hs.extractSnapshots) && hs.extractSnapshots.length === 7);
+  assert.deepEqual(hs.extractSnapshots[0].array, [60, 71, 80, 79, 93, 89, 81, 47]);
+  assert.deepEqual(hs.extractSnapshots[1].array, [71, 79, 80, 81, 93, 89, 60, 47]);
+  assert.deepEqual(hs.extractSnapshots[2].array, [79, 81, 80, 89, 93, 71, 60, 47]);
+});
+

@@ -1174,7 +1174,7 @@
       '<h2>BST &amp; AVL-Baum (Skript Kap. 9.1–9.4 · S. 354–364)</h2>' +
       '<p class="sheet-subtitle">Blatthöhe h = 1, leerer Teilbaum h = 0, Balancefaktor bf = hL − hR. Positiver bf (+2) erfordert Rechtsrotation (LL) oder LR-Doppelrotation.</p>' +
       '</div>' +
-      '<div class="segmented" role="group" aria-label="Baum-Modus wählen">' +
+      '<div class="segmented" role="group" aria-label="Baum-Modus wählen" data-seg-id="lab-avl-mode">' +
       '<button type="button" class="segmented-btn' +
       (state.avlMode === 'script_months' ? ' is-active' : '') +
       '" data-action="avl-mode" data-mode="script_months">Kap. 9.4 Monatsbaum (S. 356–364)</button>' +
@@ -1595,7 +1595,7 @@
       '<h2>Graphen-Labor (Skript Kap. 10 · S. 284–316)</h2>' +
       '<p class="sheet-subtitle">Dijkstra mit den exakten Skript-Mengen BLUE, GREEN und ORANGE, DFS (Stack) vs. BFS (Queue) sowie Kruskals MST-Algorithmus.</p>' +
       '</div>' +
-      '<div class="segmented" role="group" aria-label="Graph-Algorithmus wählen">' +
+      '<div class="segmented" role="group" aria-label="Graph-Algorithmus wählen" data-seg-id="lab-graph-algo">' +
       [
         { id: 'dijkstra', label: 'Dijkstra (Kap. 10.2)' },
         { id: 'dfs', label: 'DFS (Kap. 10.4)' },
@@ -1808,7 +1808,7 @@
       '<div class="lab-toolbar" style="margin-bottom:10px;">' +
       '<div class="field-label">Bitweise Verknüpfung</div>' +
       '<div class="filter-bar">' +
-      '<div class="segmented" role="group" aria-label="Bitoperator">' +
+      '<div class="segmented" role="group" aria-label="Bitoperator" data-seg-id="lab-bit-op">' +
       ['&', '|', '^', '~']
         .map(
           (op) =>
@@ -2085,7 +2085,7 @@
     if (!containerEl) return;
 
     const tabsHtml =
-      '<div class="lab-tabs" role="tablist" aria-label="Algorithmen-Labor auswählen">' +
+      '<div class="lab-tabs" role="tablist" aria-label="Algorithmen-Labor auswählen" data-seg-id="lab-tabs">' +
       LAB_TABS.map(
         (t) =>
           '<button type="button" role="tab" class="lab-tab' +
@@ -2111,6 +2111,9 @@
     else bodyHtml = renderBitsRingLab();
 
     containerEl.innerHTML = '<div class="view-stack">' + tabsHtml + bodyHtml + '</div>';
+    if (GGI1.MOTION && typeof GGI1.MOTION.syncSegmented === 'function') {
+      GGI1.MOTION.syncSegmented(containerEl);
+    }
   }
 
   function bindEvents() {
