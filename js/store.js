@@ -3,6 +3,7 @@
 
   const STORAGE_KEY = 'ggi1_trainer_v1';
   const MAX_MISTAKES = 120;
+  const MAX_MISTAKE_TOMBSTONES = 200;
   const MAX_EXAM_HISTORY = 40;
   const MAX_NOTE_LENGTH = 4000;
   const THEME_CYCLE = ['system', 'light', 'dark'];
@@ -62,15 +63,9 @@
     tree: '<circle cx="12" cy="5" r="2.3"/><circle cx="6" cy="13" r="2.3"/><circle cx="18" cy="13" r="2.3"/><circle cx="15" cy="20" r="2"/><line x1="10.4" y1="6.7" x2="7.5" y2="11.1"/><line x1="13.6" y1="6.7" x2="16.5" y2="11.1"/><line x1="17" y1="15" x2="15.8" y2="18.1"/>',
     network: '<circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><line x1="7.3" y1="11" x2="16.7" y2="7"/><line x1="7.3" y1="13" x2="16.7" y2="17"/><line x1="19" y1="8.5" x2="19" y2="15.5"/>',
     cpu: '<rect x="6" y="6" width="12" height="12" rx="1.5"/><line x1="9" y1="2" x2="9" y2="6"/><line x1="15" y1="2" x2="15" y2="6"/><line x1="9" y1="18" x2="9" y2="22"/><line x1="15" y1="18" x2="15" y2="22"/><line x1="2" y1="9" x2="6" y2="9"/><line x1="2" y1="15" x2="6" y2="15"/><line x1="18" y1="9" x2="22" y2="9"/><line x1="18" y1="15" x2="22" y2="15"/>',
-    sun: '<circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="7.05" y2="7.05"/><line x1="16.95" y1="16.95" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="7.05" y2="16.95"/><line x1="16.95" y1="7.05" x2="19.07" y2="4.93"/>',
-    moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
-    monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>',
     qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="3" height="3"/><line x1="21" y1="14" x2="21" y2="21"/><line x1="14" y1="21" x2="17" y2="21"/><line x1="18" y1="18" x2="21" y2="18"/>',
-    link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
     copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
-    youtube: '<rect x="2" y="5" width="20" height="14" rx="4"/><polygon points="10 9 16 12 10 15 10 9"/>',
-    shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
-    layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>'
+    youtube: '<rect x="2" y="5" width="20" height="14" rx="4"/><polygon points="10 9 16 12 10 15 10 9"/>'
   };
 
   function svgIcon(name, sizeClass) {
@@ -133,8 +128,22 @@
     }
   }
 
+  function formatInlineCode(str) {
+    return escHtml(str || '').replace(/`([^`]+)`/g, '<code>$1</code>');
+  }
+
+  function hasStorage() {
+    try {
+      return typeof global.localStorage !== 'undefined' && global.localStorage !== null;
+    } catch (_e) {
+      return false;
+    }
+  }
+
   const UI = {
     escHtml,
+    formatInlineCode,
+    hasStorage,
     svgIcon,
     formatClock,
     formatDeDate,
@@ -169,7 +178,10 @@
         playlistDone: {},
         playlistQuiz: {},
         playlistNotes: {},
-        examDates: null
+        mistakeDeletedAt: {},
+        mistakesClearedAt: null,
+        examDates: null,
+        resetAt: null
       },
       settings: {
         theme: 'system',
@@ -355,7 +367,10 @@
         playlistDone: normalizeTsMap(raw.metaUpdatedAt.playlistDone),
         playlistQuiz: normalizeTsMap(raw.metaUpdatedAt.playlistQuiz),
         playlistNotes: normalizeTsMap(raw.metaUpdatedAt.playlistNotes),
-        examDates: typeof raw.metaUpdatedAt.examDates === 'string' ? raw.metaUpdatedAt.examDates : null
+        mistakeDeletedAt: pruneTombstones(normalizeTsMap(raw.metaUpdatedAt.mistakeDeletedAt)),
+        mistakesClearedAt: typeof raw.metaUpdatedAt.mistakesClearedAt === 'string' ? raw.metaUpdatedAt.mistakesClearedAt : null,
+        examDates: typeof raw.metaUpdatedAt.examDates === 'string' ? raw.metaUpdatedAt.examDates : null,
+        resetAt: typeof raw.metaUpdatedAt.resetAt === 'string' ? raw.metaUpdatedAt.resetAt : null
       };
     }
 
@@ -375,14 +390,6 @@
   /* =========================================================================
    * Storage & System-Aware Theme Resolution
    * ========================================================================= */
-
-  function hasStorage() {
-    try {
-      return typeof global.localStorage !== 'undefined' && global.localStorage !== null;
-    } catch (_e) {
-      return false;
-    }
-  }
 
   function loadInitialState() {
     if (!hasStorage()) {
@@ -515,6 +522,31 @@
     };
   }
 
+  function mistakeFingerprint(item) {
+    if (!item || typeof item !== 'object') return '';
+    return 'fp:' + String(item.categoryId || 'mixed') + '\n' + String(item.prompt || '') + '\n' + String(item.code || '');
+  }
+
+  function pruneTombstones(map) {
+    const keys = Object.keys(map || {});
+    if (keys.length <= MAX_MISTAKE_TOMBSTONES) return map || {};
+    keys.sort((a, b) => tsMs(map[b]) - tsMs(map[a]));
+    const out = {};
+    keys.slice(0, MAX_MISTAKE_TOMBSTONES).forEach((k) => {
+      out[k] = map[k];
+    });
+    return out;
+  }
+
+  function recordMistakeDeletion(item, nowIso) {
+    if (!item) return;
+    if (!state.metaUpdatedAt.mistakeDeletedAt) state.metaUpdatedAt.mistakeDeletedAt = {};
+    if (item.id) state.metaUpdatedAt.mistakeDeletedAt[item.id] = nowIso;
+    const fp = mistakeFingerprint(item);
+    if (fp) state.metaUpdatedAt.mistakeDeletedAt[fp] = nowIso;
+    state.metaUpdatedAt.mistakeDeletedAt = pruneTombstones(state.metaUpdatedAt.mistakeDeletedAt);
+  }
+
   function isSameMistake(entry, question) {
     if (!entry || !question) return false;
     if (entry.id && question.id && entry.id === question.id) return true;
@@ -575,13 +607,60 @@
     return { map: outMap, ts: outTs };
   }
 
+  function pruneBeforeReset(side, resetMs) {
+    if (!resetMs || resetMs <= 0) return;
+    const dropMap = (dataMap, tsMap) => {
+      Object.keys(dataMap).forEach((k) => {
+        if (tsMs(tsMap[k]) <= resetMs) delete dataMap[k];
+      });
+      Object.keys(tsMap).forEach((k) => {
+        if (tsMs(tsMap[k]) <= resetMs) delete tsMap[k];
+      });
+    };
+    dropMap(side.topics, side.metaUpdatedAt.topics);
+    dropMap(side.videos, side.metaUpdatedAt.videos);
+    dropMap(side.kgues, side.metaUpdatedAt.kgues);
+    dropMap(side.playlist.done, side.metaUpdatedAt.playlistDone);
+    dropMap(side.playlist.quiz, side.metaUpdatedAt.playlistQuiz);
+    dropMap(side.playlist.notes, side.metaUpdatedAt.playlistNotes);
+    Object.keys(side.playlist.updatedAt).forEach((k) => {
+      if (tsMs(side.playlist.updatedAt[k]) <= resetMs) delete side.playlist.updatedAt[k];
+    });
+    Object.keys(side.drillStats).forEach((k) => {
+      if (tsMs(side.drillStats[k] && side.drillStats[k].lastAt) <= resetMs) delete side.drillStats[k];
+    });
+    side.mistakes = side.mistakes.filter((m) => tsMs(m && m.addedAt) > resetMs);
+    side.examHistory = side.examHistory.filter((e) => tsMs(e && e.date) > resetMs);
+    if (tsMs(side.metaUpdatedAt.examDates) <= resetMs) {
+      side.settings.pt1Date = '';
+      side.settings.pt2Date = '';
+      side.metaUpdatedAt.examDates = null;
+    }
+    if (tsMs(side.metaUpdatedAt.mistakesClearedAt) <= resetMs) {
+      side.metaUpdatedAt.mistakesClearedAt = null;
+    }
+    Object.keys(side.metaUpdatedAt.mistakeDeletedAt || {}).forEach((k) => {
+      if (tsMs(side.metaUpdatedAt.mistakeDeletedAt[k]) <= resetMs) {
+        delete side.metaUpdatedAt.mistakeDeletedAt[k];
+      }
+    });
+  }
+
   function computeMergedState(localRaw, remoteRaw) {
     const local = deepClone(localRaw);
     const remote = normalizeState(remoteRaw);
     const merged = createDefaultState();
 
+    const effectiveResetIso = newerIso(local.metaUpdatedAt.resetAt, remote.metaUpdatedAt.resetAt);
+    const effectiveResetMs = tsMs(effectiveResetIso);
+    if (effectiveResetMs > 0) {
+      pruneBeforeReset(local, effectiveResetMs);
+      pruneBeforeReset(remote, effectiveResetMs);
+    }
+
     merged.version = 1;
     merged.updatedAt = newerIso(local.updatedAt, remote.updatedAt);
+    merged.metaUpdatedAt.resetAt = effectiveResetIso;
 
     // 1. Topics
     const topicIds = unionKeys(
@@ -739,18 +818,40 @@
       }
     });
 
-    // 5. Mistakes (dedupe by id and by categoryId+prompt+code)
+    // 5. Mistakes (dedupe by id and by categoryId+prompt+code, respecting deletion tombstones)
+    const mergedDelMap = {};
+    const delKeys = unionKeys(local.metaUpdatedAt.mistakeDeletedAt, remote.metaUpdatedAt.mistakeDeletedAt);
+    delKeys.forEach((k) => {
+      const latest = newerIso(
+        local.metaUpdatedAt.mistakeDeletedAt && local.metaUpdatedAt.mistakeDeletedAt[k],
+        remote.metaUpdatedAt.mistakeDeletedAt && remote.metaUpdatedAt.mistakeDeletedAt[k]
+      );
+      if (latest) mergedDelMap[k] = latest;
+    });
+    merged.metaUpdatedAt.mistakeDeletedAt = pruneTombstones(mergedDelMap);
+    merged.metaUpdatedAt.mistakesClearedAt = newerIso(
+      local.metaUpdatedAt.mistakesClearedAt,
+      remote.metaUpdatedAt.mistakesClearedAt
+    );
+    const clearedMs = tsMs(merged.metaUpdatedAt.mistakesClearedAt);
+
     const combinedMistakes = [];
     const pushOrMergeMistake = (candidate) => {
       if (!candidate || typeof candidate !== 'object' || !candidate.id) return;
+      const candMs = tsMs(candidate.addedAt);
+      const delMs = Math.max(
+        clearedMs,
+        tsMs(merged.metaUpdatedAt.mistakeDeletedAt[candidate.id]),
+        tsMs(merged.metaUpdatedAt.mistakeDeletedAt[mistakeFingerprint(candidate)])
+      );
+      if (delMs > 0 && candMs <= delMs) return;
       const idx = combinedMistakes.findIndex((existing) => isSameMistake(existing, candidate));
       if (idx === -1) {
         combinedMistakes.push(deepClone(candidate));
       } else {
         const existing = combinedMistakes[idx];
         const eMs = tsMs(existing.addedAt);
-        const cMs = tsMs(candidate.addedAt);
-        const base = cMs > eMs ? deepClone(candidate) : deepClone(existing);
+        const base = candMs > eMs ? deepClone(candidate) : deepClone(existing);
         base.attempts = Math.max(Number(existing.attempts) || 1, Number(candidate.attempts) || 1);
         base.addedAt = newerIso(existing.addedAt, candidate.addedAt) || base.addedAt || null;
         combinedMistakes[idx] = base;
@@ -799,6 +900,78 @@
     }
 
     return merged;
+  }
+
+  function applyDrillResult(question, isCorrect, now) {
+    if (!question || typeof question !== 'object') {
+      return { addedToMistakes: false, removedFromMistakes: false, mistakeCount: state.mistakes.length };
+    }
+
+    const catId = String(question.categoryId || 'mixed');
+    if (!state.drillStats[catId]) {
+      state.drillStats[catId] = { correct: 0, total: 0, streak: 0, lastAt: null };
+    }
+    const stat = state.drillStats[catId];
+    stat.total += 1;
+    stat.lastAt = now;
+    if (isCorrect) {
+      stat.correct += 1;
+      stat.streak += 1;
+    } else {
+      stat.streak = 0;
+    }
+
+    let addedToMistakes = false;
+    let removedFromMistakes = false;
+
+    const existingIdx = state.mistakes.findIndex((item) => isSameMistake(item, question));
+
+    if (isCorrect) {
+      if (existingIdx !== -1) {
+        const removed = state.mistakes.splice(existingIdx, 1)[0];
+        recordMistakeDeletion(removed, now);
+        removedFromMistakes = true;
+      }
+    } else {
+      if (existingIdx !== -1) {
+        const existing = state.mistakes[existingIdx];
+        existing.attempts = (existing.attempts || 1) + 1;
+        existing.addedAt = now;
+      } else {
+        const snap = snapshotQuestionForMistake(question);
+        snap.addedAt = now;
+        snap.attempts = 1;
+        state.mistakes.unshift(snap);
+        if (state.mistakes.length > MAX_MISTAKES) {
+          state.mistakes.length = MAX_MISTAKES;
+        }
+        addedToMistakes = true;
+      }
+    }
+
+    return {
+      addedToMistakes,
+      removedFromMistakes,
+      mistakeCount: state.mistakes.length
+    };
+  }
+
+  function buildExamHistoryEntry(result) {
+    return {
+      id: String(result.id || ('exam_' + Date.now())),
+      date: typeof result.date === 'string' ? result.date : new Date().toISOString(),
+      score: Number(result.score) || 0,
+      maxScore: Number(result.maxScore) || 0,
+      ratio: typeof result.ratio === 'number'
+        ? result.ratio
+        : (Number(result.maxScore) > 0 ? (Number(result.score) || 0) / Number(result.maxScore) : 0),
+      grade: String(result.grade || '–'),
+      passed: Boolean(result.passed),
+      durationSec: Math.max(0, Number(result.durationSec) || 0),
+      totalQuestions: Math.max(0, Number(result.totalQuestions) || 0),
+      correctCount: Math.max(0, Number(result.correctCount) || 0),
+      moduleBreakdown: result.moduleBreakdown ? deepClone(result.moduleBreakdown) : {}
+    };
   }
 
   /* =========================================================================
@@ -919,11 +1092,6 @@
       return next;
     },
 
-    isPlaylistQuizSolved(epId, qIdx) {
-      if (!epId || qIdx === undefined || qIdx === null) return false;
-      return Boolean(state.playlist.quiz[playlistQuizKey(epId, qIdx)]);
-    },
-
     setPlaylistNote(epId, text) {
       if (!epId) return;
       const key = String(epId);
@@ -942,64 +1110,16 @@
     },
 
     recordDrillResult(question, isCorrect) {
-      if (!question || typeof question !== 'object') {
-        return { addedToMistakes: false, removedFromMistakes: false, mistakeCount: state.mistakes.length };
-      }
-
-      const catId = String(question.categoryId || 'mixed');
-      const now = new Date().toISOString();
-      if (!state.drillStats[catId]) {
-        state.drillStats[catId] = { correct: 0, total: 0, streak: 0, lastAt: null };
-      }
-      const stat = state.drillStats[catId];
-      stat.total += 1;
-      stat.lastAt = now;
-      if (isCorrect) {
-        stat.correct += 1;
-        stat.streak += 1;
-      } else {
-        stat.streak = 0;
-      }
-
-      let addedToMistakes = false;
-      let removedFromMistakes = false;
-
-      const existingIdx = state.mistakes.findIndex((item) => isSameMistake(item, question));
-
-      if (isCorrect) {
-        if (existingIdx !== -1) {
-          state.mistakes.splice(existingIdx, 1);
-          removedFromMistakes = true;
-        }
-      } else {
-        if (existingIdx !== -1) {
-          const existing = state.mistakes[existingIdx];
-          existing.attempts = (existing.attempts || 1) + 1;
-          existing.addedAt = now;
-        } else {
-          const snap = snapshotQuestionForMistake(question);
-          snap.addedAt = now;
-          snap.attempts = 1;
-          state.mistakes.unshift(snap);
-          if (state.mistakes.length > MAX_MISTAKES) {
-            state.mistakes.length = MAX_MISTAKES;
-          }
-          addedToMistakes = true;
-        }
-      }
-
+      const res = applyDrillResult(question, isCorrect, new Date().toISOString());
       commit('drillResult');
-      return {
-        addedToMistakes,
-        removedFromMistakes,
-        mistakeCount: state.mistakes.length
-      };
+      return res;
     },
 
     removeMistake(id) {
       const idx = state.mistakes.findIndex((item) => item.id === id);
       if (idx === -1) return false;
-      state.mistakes.splice(idx, 1);
+      const removed = state.mistakes.splice(idx, 1)[0];
+      recordMistakeDeletion(removed, new Date().toISOString());
       commit('removeMistake');
       return true;
     },
@@ -1007,32 +1127,51 @@
     clearMistakes() {
       if (state.mistakes.length === 0) return;
       state.mistakes = [];
+      state.metaUpdatedAt.mistakesClearedAt = new Date().toISOString();
       commit('clearMistakes');
     },
 
     recordExamResult(result) {
       if (!result || typeof result !== 'object') return null;
-      const entry = {
-        id: String(result.id || ('exam_' + Date.now())),
-        date: typeof result.date === 'string' ? result.date : new Date().toISOString(),
-        score: Number(result.score) || 0,
-        maxScore: Number(result.maxScore) || 0,
-        ratio: typeof result.ratio === 'number'
-          ? result.ratio
-          : (Number(result.maxScore) > 0 ? (Number(result.score) || 0) / Number(result.maxScore) : 0),
-        grade: String(result.grade || '–'),
-        passed: Boolean(result.passed),
-        durationSec: Math.max(0, Number(result.durationSec) || 0),
-        totalQuestions: Math.max(0, Number(result.totalQuestions) || 0),
-        correctCount: Math.max(0, Number(result.correctCount) || 0),
-        moduleBreakdown: result.moduleBreakdown ? deepClone(result.moduleBreakdown) : {}
-      };
+      const entry = buildExamHistoryEntry(result);
       state.examHistory.unshift(entry);
       if (state.examHistory.length > MAX_EXAM_HISTORY) {
         state.examHistory.length = MAX_EXAM_HISTORY;
       }
       commit('examResult');
       return deepClone(entry);
+    },
+
+    recordExamSubmission(drillEntries, weakTopicIds, result) {
+      const now = new Date().toISOString();
+      if (Array.isArray(drillEntries)) {
+        drillEntries.forEach((item) => {
+          if (item && item.question) {
+            applyDrillResult(item.question, Boolean(item.correct), now);
+          }
+        });
+      }
+      if (Array.isArray(weakTopicIds)) {
+        weakTopicIds.forEach((topicId) => {
+          if (!topicId) return;
+          const key = String(topicId);
+          const entry = ensureTopic(key);
+          if (!entry.flagged) {
+            entry.flagged = true;
+            state.metaUpdatedAt.topics[key] = now;
+          }
+        });
+      }
+      let savedEntry = null;
+      if (result && typeof result === 'object') {
+        savedEntry = buildExamHistoryEntry(result);
+        state.examHistory.unshift(savedEntry);
+        if (state.examHistory.length > MAX_EXAM_HISTORY) {
+          state.examHistory.length = MAX_EXAM_HISTORY;
+        }
+      }
+      commit('examResult');
+      return savedEntry ? deepClone(savedEntry) : null;
     },
 
     setTheme(theme) {
@@ -1127,6 +1266,7 @@
       const currentTheme = state.settings.theme;
       state = createDefaultState();
       state.settings.theme = currentTheme;
+      state.metaUpdatedAt.resetAt = new Date().toISOString();
       applyThemeToDom(currentTheme);
       commit('reset');
       return deepClone(state);

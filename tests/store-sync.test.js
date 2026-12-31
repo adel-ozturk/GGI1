@@ -160,7 +160,7 @@ test('GGI1.UI exports escHtml, svgIcon (legacy + new icons), and date/clock form
     // Legacy + new icons
     const requiredIcons = [
       'play', 'pause', 'heap', 'tree', 'network', 'cpu',
-      'sun', 'moon', 'monitor', 'qr', 'link', 'copy', 'youtube', 'shield', 'layers'
+      'qr', 'copy', 'youtube', 'check', 'alert', 'lab'
     ];
     for (const name of requiredIcons) {
       const svg = UI.svgIcon(name, 'icon-sm');
@@ -168,6 +168,8 @@ test('GGI1.UI exports escHtml, svgIcon (legacy + new icons), and date/clock form
       assert.ok(svg.includes('viewBox="0 0 24 24"'));
       assert.ok(svg.endsWith('</svg>'));
     }
+    assert.equal(UI.formatInlineCode('Nutze `free(p)` & `<ok>`'), 'Nutze <code>free(p)</code> &amp; <code>&lt;ok&gt;</code>');
+    assert.equal(UI.hasStorage(), true);
 
     assert.equal(UI.formatClock(0), '00:00');
     assert.equal(UI.formatClock(125), '02:05');
@@ -387,7 +389,6 @@ test('STORE playlist helper methods update state and metaUpdatedAt', () => {
     assert.ok(STORE.getState().metaUpdatedAt.playlistDone.ep03);
 
     assert.equal(STORE.setPlaylistQuizSolved('ep03', 0, true), true);
-    assert.equal(STORE.isPlaylistQuizSolved('ep03', 0), true);
     assert.equal(STORE.getState().playlist.quiz['ep03:0'], true);
 
     STORE.setPlaylistNote('ep03', 'Wichtige Zeiger-Regel');
@@ -687,6 +688,376 @@ test('SYNC sets pendingPush when offline and flushes cleanly when back online', 
     assert.equal(SYNC.getConfig().lastStatus, 'ok');
     assert.equal(uploadedContent.playlist.done.ep05, true);
   } finally {
+    env.restore();
+  }
+});
+
+/* =========================================================================
+ * 7. Regression Tests: Tombstones, Reset, Sync Races, Exam Batching & Timer
+ * ========================================================================= */
+
+test('Solved, removed, and cleared mistakes do not resurrect on merge from older remote snapshot', () => {
+  const env = createMockEnv();
+  try {
+    const { STORE } = env;
+    const q1 = { id: 'q_m1', categoryId: 'quicksort', prompt: 'Sortiere [3,1,2]', expected: '1 2 3' };
+    const q2 = { id: 'q_m2', categoryId: 'bits_control', prompt: '8-Bit -5', expected: '11111011' };
+    const q3 = { id: 'q_m3', categoryId: 'graphs', prompt: 'MST Gewicht', expected: '12' };
+
+    STORE.recordDrillResult(q1, false);
+    STORE.recordDrillResult(q2, false);
+    STORE.recordDrillResult(q3, false);
+
+    // Snapshot remote BEFORE local deletions/fixes
+    const olderRemote = STORE.getState();
+    olderRemote.mistakes.forEach((m) => {
+      m.addedAt = '2026-01-01T10:00:00.000Z';
+    });
+
+    // Solve q1, manually remove q2
+    STORE.recordDrillResult(q1, true);
+    STORE.removeMistake(q2.id);
+    assert.deepEqual(STORE.getState().mistakes.map((m) => m.id), ['q_m3']);
+
+    // Merge older remote containing q1, q2, q3 -> q1 & q2 must stay deleted
+    STORE.mergeState(olderRemote, { fromSync: true });
+    assert.deepEqual(STORE.getState().mistakes.map((m) => m.id), ['q_m3']);
+
+    // Clear all mistakes -> older remote must NOT resurrect q3 either
+    STORE.clearMistakes();
+    assert.equal(STORE.getState().mistakes.length, 0);
+    STORE.mergeState(olderRemote, { fromSync: true });
+    assert.equal(STORE.getState().mistakes.length, 0);
+
+    // Re-failing q1 later (newer timestamp) DOES re-add it
+    const futureRemote = STORE.getState();
+    futureRemote.mistakes = [
+      Object.assign({}, q1, { addedAt: '2099-01-01T10:00:00.000Z', attempts: 1 })
+    ];
+    STORE.mergeState(futureRemote, { fromSync: true });
+    assert.deepEqual(STORE.getState().mistakes.map((m) => m.id), ['q_m1']);
+  } finally {
+    env.restore();
+  }
+});
+
+test('STORE.resetAll() resists resurrection of older remote state while accepting newer post-reset edits', () => {
+  const env = createMockEnv();
+  try {
+    const { STORE } = env;
+    const olderRemote = {
+      version: 1,
+      updatedAt: '2026-02-01T12:00:00.000Z',
+      topics: { t1_1: { status: 2, flagged: true, note: 'Alt' } },
+      videos: { v1: true },
+      kgues: { k1: true },
+      playlist: { done: { ep01: true }, quiz: { 'ep01:0': true }, notes: { ep01: 'Alt' }, updatedAt: { ep01: '2026-02-01T12:00:00.000Z' } },
+      mistakes: [{ id: 'old_m', categoryId: 'quicksort', prompt: 'Alt', expected: '1', addedAt: '2026-02-01T12:00:00.000Z' }],
+      drillStats: { quicksort: { total: 5, correct: 4, streak: 2, lastAt: '2026-02-01T12:00:00.000Z' } },
+      examHistory: [{ id: 'ex_old', date: '2026-02-01T12:00:00.000Z', score: 50, maxScore: 90, ratio: 0.55, grade: '3,3', passed: true }],
+      metaUpdatedAt: {
+        topics: { t1_1: '2026-02-01T12:00:00.000Z' },
+        videos: { v1: '2026-02-01T12:00:00.000Z' },
+        kgues: { k1: '2026-02-01T12:00:00.000Z' },
+        playlistDone: { ep01: '2026-02-01T12:00:00.000Z' },
+        playlistQuiz: { 'ep01:0': '2026-02-01T12:00:00.000Z' },
+        playlistNotes: { ep01: '2026-02-01T12:00:00.000Z' }
+      },
+      settings: { theme: 'system', pt1Date: '', pt2Date: '' }
+    };
+
+    STORE.resetAll();
+    assert.ok(STORE.getState().metaUpdatedAt.resetAt, 'resetAll must stamp metaUpdatedAt.resetAt');
+
+    STORE.mergeState(olderRemote, { fromSync: true });
+    const afterOlder = STORE.getState();
+    assert.deepEqual(afterOlder.topics, {});
+    assert.deepEqual(afterOlder.videos, {});
+    assert.deepEqual(afterOlder.kgues, {});
+    assert.deepEqual(afterOlder.playlist.done, {});
+    assert.equal(afterOlder.mistakes.length, 0);
+    assert.deepEqual(afterOlder.drillStats, {});
+    assert.equal(afterOlder.examHistory.length, 0);
+
+    // A newer edit AFTER resetAt must still be merged
+    const newerRemote = {
+      version: 1,
+      updatedAt: '2099-05-01T12:00:00.000Z',
+      topics: { t2_1: { status: 2, flagged: false, note: 'Neu' } },
+      videos: {},
+      kgues: {},
+      playlist: { done: {}, quiz: {}, notes: {}, updatedAt: {} },
+      mistakes: [],
+      drillStats: {},
+      examHistory: [],
+      metaUpdatedAt: { topics: { t2_1: '2099-05-01T12:00:00.000Z' } },
+      settings: { theme: 'system', pt1Date: '', pt2Date: '' }
+    };
+    STORE.mergeState(newerRemote, { fromSync: true });
+    assert.equal(STORE.getState().topics.t2_1.status, 2);
+  } finally {
+    env.restore();
+  }
+});
+
+test('SYNC.clearConfig() while pushNow/syncNow is in flight prevents stale config write-back', async () => {
+  const env = createMockEnv();
+  try {
+    const { SYNC } = env;
+    SYNC.saveConfig({
+      token: 'ghp_disconnectRaceToken',
+      gistId: 'aaaa1111bbbb2222cccc3333dddd4444',
+      autoSync: false
+    });
+
+    let releaseFetch;
+    const fetchStarted = new Promise((resolve) => {
+      globalThis.fetch = async () => {
+        resolve();
+        await new Promise((r) => { releaseFetch = r; });
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return {
+              id: 'aaaa1111bbbb2222cccc3333dddd4444',
+              files: { 'ggi1_sync.json': { content: '{}', truncated: false } }
+            };
+          }
+        };
+      };
+    });
+
+    const p = SYNC.pushNow();
+    await fetchStarted;
+    SYNC.clearConfig();
+    releaseFetch();
+
+    const res = await p;
+    assert.equal(res.ok, false);
+    assert.equal(res.cancelled, true);
+    assert.equal(env.storage.getItem(SYNC.CONFIG_KEY), null, 'clearConfig must not be undone by stale in-flight completion');
+    assert.equal(SYNC.getConfig().token, '');
+    assert.equal(SYNC.getConfig().gistId, '');
+  } finally {
+    env.restore();
+  }
+});
+
+test('Edit arriving during a slow syncNow() schedules a follow-up auto-push after sync completes', async () => {
+  const env = createMockEnv();
+  try {
+    const { STORE, SYNC } = env;
+    SYNC.saveConfig({
+      token: 'ghp_slowSyncToken',
+      gistId: '99998888777766665555444433332222',
+      autoSync: true
+    });
+
+    let releasePatch;
+    let patchCount = 0;
+    let patchStartedResolve;
+    const patchStarted = new Promise((r) => { patchStartedResolve = r; });
+
+    globalThis.fetch = async (_url, init) => {
+      const method = (init && init.method) || 'GET';
+      if (method === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return {
+              id: '99998888777766665555444433332222',
+              files: { 'ggi1_sync.json': { content: JSON.stringify({ version: 1, topics: {} }), truncated: false } }
+            };
+          }
+        };
+      }
+      if (method === 'PATCH') {
+        patchCount++;
+        if (patchCount === 1) {
+          patchStartedResolve();
+          await new Promise((r) => { releasePatch = r; });
+        }
+        return {
+          ok: true,
+          status: 200,
+          async json() { return { id: '99998888777766665555444433332222' }; }
+        };
+      }
+      throw new Error('Unexpected fetch');
+    };
+
+    // Initial edit + start slow sync
+    STORE.setTopicStatus('t1_1', 2);
+    const firstSync = SYNC.syncNow();
+    await patchStarted;
+
+    // Simulate a second edit arriving while PATCH #1 is still in flight
+    STORE.setTopicStatus('t1_2', 2);
+    SYNC.saveConfig({ pendingPush: true });
+
+    // Finish PATCH #1 -> finally block must keep pendingPush and reschedule autoPush
+    releasePatch();
+    await firstSync;
+
+    assert.equal(SYNC.getConfig().pendingPush, true, 'edit made during in-flight PATCH must stay pending');
+
+    // Replace setTimeout spy check by verifying a subsequent syncNow flushes cleanly
+    // (and clearConfig in restore cancels the scheduled autoPushTimer cleanly)
+    const secondSync = await SYNC.syncNow();
+    assert.equal(secondSync.ok, true);
+    assert.equal(secondSync.pushed, true);
+    assert.equal(SYNC.getConfig().pendingPush, false);
+    assert.equal(patchCount, 2);
+  } finally {
+    env.restore();
+  }
+});
+
+test('STORE.recordExamSubmission commits all 20 drill updates, weak flags, and exam history in a single write', () => {
+  const env = createMockEnv();
+  try {
+    const { STORE, storage } = env;
+    let setItemCalls = 0;
+    const origSetItem = storage.setItem.bind(storage);
+    storage.setItem = (k, v) => {
+      if (k === STORE.STORAGE_KEY) setItemCalls++;
+      origSetItem(k, v);
+    };
+
+    let notifyCount = 0;
+    let lastReason = null;
+    STORE.subscribe((_s, meta) => {
+      notifyCount++;
+      lastReason = meta && meta.reason;
+    });
+
+    const drillEntries = [];
+    for (let i = 0; i < 20; i++) {
+      drillEntries.push({
+        question: { id: 'ex_q_' + i, categoryId: i % 2 === 0 ? 'quicksort' : 'graphs', prompt: 'Q ' + i, expected: '1' },
+        correct: i < 14
+      });
+    }
+
+    STORE.recordExamSubmission(drillEntries, ['t3_2', 't4_6'], {
+      score: 64,
+      maxScore: 90,
+      ratio: 64 / 90,
+      grade: '2,3',
+      passed: true,
+      durationSec: 3200,
+      totalQuestions: 20,
+      correctCount: 14,
+      moduleBreakdown: {}
+    });
+
+    assert.equal(setItemCalls, 1, 'recordExamSubmission must persist localStorage exactly once');
+    assert.equal(notifyCount, 1, 'recordExamSubmission must notify subscribers exactly once');
+    assert.equal(lastReason, 'examResult');
+
+    const s = STORE.getState();
+    assert.equal(s.examHistory.length, 1);
+    assert.equal(s.examHistory[0].score, 64);
+    assert.equal(s.mistakes.length, 6);
+    assert.equal(s.drillStats.quicksort.total, 10);
+    assert.equal(s.drillStats.graphs.total, 10);
+    assert.equal(s.topics.t3_2.flagged, true);
+    assert.equal(s.topics.t4_6.flagged, true);
+  } finally {
+    env.restore();
+  }
+});
+
+test('TRAINER restoreActiveExam subtracts elapsed time and auto-finishes when saved exam has expired', () => {
+  const env = createMockEnv();
+  const prevSession = globalThis.sessionStorage;
+  const prevSetInterval = globalThis.setInterval;
+  const prevClearInterval = globalThis.clearInterval;
+  const activeTimers = new Set();
+  const TRAINER_PATH = path.resolve(__dirname, '../js/trainer.js');
+  const QUIZZES_PATH = path.resolve(__dirname, '../data/quizzes.js');
+  const ALGOS_PATH = path.resolve(__dirname, '../js/algos.js');
+  try {
+    const sess = createMemoryStorage();
+    globalThis.sessionStorage = sess;
+    globalThis.document.getElementById = () => null;
+    globalThis.setInterval = (fn, ms) => {
+      const id = prevSetInterval(fn, ms);
+      activeTimers.add(id);
+      return id;
+    };
+    globalThis.clearInterval = (id) => {
+      activeTimers.delete(id);
+      return prevClearInterval(id);
+    };
+
+    delete require.cache[ALGOS_PATH];
+    delete require.cache[QUIZZES_PATH];
+    delete require.cache[TRAINER_PATH];
+    require(ALGOS_PATH);
+    require(QUIZZES_PATH);
+    require(TRAINER_PATH);
+
+    const container = {
+      innerHTML: '',
+      addEventListener() {},
+      querySelector() { return null; },
+      querySelectorAll() { return []; }
+    };
+
+    const q = {
+      id: 'q_timer_test',
+      categoryId: 'bits_control',
+      moduleId: 'm1',
+      topicId: 't1_2',
+      title: 'Timer Test',
+      type: 'number',
+      prompt: 'Was ist 2 + 2?',
+      expected: '4',
+      points: 4
+    };
+
+    // Case 1: Saved with elapsed > savedRem -> auto-finishes immediately, never resets to 5400
+    sess.setItem('ggi1_active_exam_v2', JSON.stringify({
+      questions: [q],
+      currentIndex: 0,
+      answers: { 0: '4' },
+      flagged: {},
+      remainingSec: 30,
+      startedAt: Date.now() - 5400000,
+      savedAt: Date.now() - 120000 // 120s elapsed > 30s remaining
+    }));
+
+    globalThis.GGI1.TRAINER.init(container);
+    assert.equal(activeTimers.size, 0, 'expired restored exam must not start countdown interval');
+    assert.equal(sess.getItem('ggi1_active_exam_v2'), null, 'expired restored exam must be finalized and cleared from sessionStorage');
+    assert.equal(env.STORE.getState().examHistory.length, 1, 'expired restored exam must be recorded in examHistory');
+    assert.equal(env.STORE.getState().examHistory[0].score, 4);
+    assert.equal(env.STORE.getState().examHistory[0].durationSec, 5400, 'elapsed exam duration must be full 90 min, not 0');
+
+    // Case 2: Saved with remainingSec = 600 and 100s elapsed -> restored with ~500s (not 600 or 5400)
+    delete require.cache[TRAINER_PATH];
+    require(TRAINER_PATH);
+    sess.setItem('ggi1_active_exam_v2', JSON.stringify({
+      questions: [q],
+      currentIndex: 0,
+      answers: {},
+      flagged: {},
+      remainingSec: 600,
+      startedAt: Date.now() - 4900000,
+      savedAt: Date.now() - 100000
+    }));
+
+    globalThis.GGI1.TRAINER.init(container);
+    assert.equal(activeTimers.size, 1, 'active restored exam must start countdown interval');
+    assert.ok(container.innerHTML.includes('08:20') || container.innerHTML.includes('08:19'), 'restored exam clock must subtract elapsed time since savedAt');
+  } finally {
+    activeTimers.forEach((id) => prevClearInterval(id));
+    globalThis.setInterval = prevSetInterval;
+    globalThis.clearInterval = prevClearInterval;
+    globalThis.sessionStorage = prevSession;
     env.restore();
   }
 });

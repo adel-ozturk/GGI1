@@ -52,6 +52,7 @@
   };
 
   const noteDebounceTimers = Object.create(null);
+  let skipNextCourseRerender = false;
 
   /* =========================================================================
    * Helpers: Dates, Formatting, Metrics, Playlist Lookup, Toasts, Sound
@@ -68,7 +69,7 @@
   }
 
   function formatInlineCode(str) {
-    return GGI1.UI.escHtml(str || '').replace(/`([^`]+)`/g, '<code>$1</code>');
+    return GGI1.UI.formatInlineCode(str);
   }
 
   function getAllTopics() {
@@ -306,6 +307,11 @@
         osc.start(now + i * 0.16);
         osc.stop(now + i * 0.16 + 0.46);
       });
+      setTimeout(() => {
+        try {
+          if (typeof ctx.close === 'function') ctx.close();
+        } catch (_e) {}
+      }, 800);
     } catch (_e) {
       // Autoplay restriction or unsupported AudioContext
     }
@@ -1384,9 +1390,8 @@
           ' Auf YouTube öffnen</a>'
         : '');
 
-    el.innerHTML =
-      '<div class="course-layout">' +
-      '<aside class="course-sidebar" aria-label="Episodenliste">' +
+    const playerKey = activeEp.id + ':' + activeVidId;
+    const sidebarInnerHtml =
       '<div class="course-progress">' +
       '<div class="course-progress-head">' +
       '<strong>Video-Kurs</strong>' +
@@ -1407,7 +1412,65 @@
       '</div>' +
       '<div class="course-ep-scroll">' +
       blocksHtml +
-      '</div>' +
+      '</div>';
+
+    const subtabsInnerHtml =
+      '<button type="button" role="tab" class="segmented-btn' +
+      (uiState.courseSubTab === 'script' ? ' is-active' : '') +
+      '" aria-selected="' +
+      (uiState.courseSubTab === 'script' ? 'true' : 'false') +
+      '" data-action="course-subtab" data-tab="script">' +
+      GGI1.UI.svgIcon('book', 'icon--sm') +
+      ' Kurz-Skript &amp; Falle</button>' +
+      '<button type="button" role="tab" class="segmented-btn' +
+      (uiState.courseSubTab === 'quiz' ? ' is-active' : '') +
+      '" aria-selected="' +
+      (uiState.courseSubTab === 'quiz' ? 'true' : 'false') +
+      '" data-action="course-subtab" data-tab="quiz">' +
+      GGI1.UI.svgIcon('target', 'icon--sm') +
+      ' Mini-Quiz (' +
+      quizSolvedCount +
+      '/' +
+      quizList.length +
+      ')</button>' +
+      '<button type="button" role="tab" class="segmented-btn' +
+      (uiState.courseSubTab === 'notes' ? ' is-active' : '') +
+      '" aria-selected="' +
+      (uiState.courseSubTab === 'notes' ? 'true' : 'false') +
+      '" data-action="course-subtab" data-tab="notes">' +
+      GGI1.UI.svgIcon('note', 'icon--sm') +
+      ' Notizen' +
+      (hasNote ? ' •' : '') +
+      '</button>';
+
+    const subPanelHtml = renderCourseSubPanel(activeEp, storeState);
+    const existingPlayer = el.querySelector('#course-player-card');
+    if (existingPlayer && existingPlayer.getAttribute('data-player-key') === playerKey) {
+      const sidebarHost = el.querySelector('#course-sidebar-host');
+      if (sidebarHost) sidebarHost.innerHTML = sidebarInnerHtml;
+      const doneBadge = el.querySelector('#course-done-badge');
+      if (doneBadge) {
+        doneBadge.className = 'badge ' + (isDone ? 'badge--ok' : 'badge--neutral');
+        doneBadge.textContent = isDone ? 'Gesehen' : 'Offen';
+      }
+      const doneBtn = el.querySelector('#course-done-btn');
+      if (doneBtn) {
+        doneBtn.className = 'btn btn--sm ' + (isDone ? 'btn--ok' : 'btn--primary');
+        doneBtn.setAttribute('aria-pressed', isDone ? 'true' : 'false');
+        doneBtn.innerHTML = GGI1.UI.svgIcon('check', 'icon--sm') + ' ' + (isDone ? 'Gesehen ✓' : 'Als gesehen abhaken');
+      }
+      const subtabsHost = el.querySelector('#course-subtabs-host');
+      if (subtabsHost) subtabsHost.innerHTML = subtabsInnerHtml;
+      const subpanelHost = el.querySelector('#course-subpanel-host');
+      if (subpanelHost) subpanelHost.innerHTML = subPanelHtml;
+      syncSegmented(el);
+      return;
+    }
+
+    el.innerHTML =
+      '<div class="course-layout">' +
+      '<aside id="course-sidebar-host" class="course-sidebar" aria-label="Episodenliste">' +
+      sidebarInnerHtml +
       '</aside>' +
       '<div class="course-stage">' +
       '<div class="course-ep-header">' +
@@ -1423,14 +1486,16 @@
       (activeEp.chapter ? '<span class="badge badge--neutral">' + GGI1.UI.escHtml(activeEp.chapter) + '</span>' : '') +
       (activeEp.duration ? '<span class="badge badge--neutral">' + GGI1.UI.escHtml(activeEp.duration) + '</span>' : '') +
       (activeEp.examPoints ? '<span class="badge badge--info">' + GGI1.UI.escHtml(formatExamPoints(activeEp.examPoints)) + '</span>' : '') +
-      '<span class="badge ' +
+      '<span id="course-done-badge" class="badge ' +
       (isDone ? 'badge--ok' : 'badge--neutral') +
       '">' +
       (isDone ? 'Gesehen' : 'Offen') +
       '</span>' +
       '</div>' +
       '</div>' +
-      '<div class="course-player-card">' +
+      '<div id="course-player-card" class="course-player-card" data-player-key="' +
+      GGI1.UI.escHtml(playerKey) +
+      '">' +
       renderCoursePlayerHtml(activeEp, activeVideo) +
       '<div class="video-footer">' +
       '<div class="video-sources" role="group" aria-label="Video-Quelle wählen">' +
@@ -1438,7 +1503,7 @@
       '</div>' +
       '<div class="video-actions">' +
       '<div class="action-bar">' +
-      '<button type="button" class="btn btn--sm ' +
+      '<button id="course-done-btn" type="button" class="btn btn--sm ' +
       (isDone ? 'btn--ok' : 'btn--primary') +
       '" data-action="course-toggle-done" data-ep-id="' +
       GGI1.UI.escHtml(activeEp.id) +
@@ -1479,36 +1544,12 @@
       '</div>' +
       '</div>' +
       '</div>' +
-      '<div class="segmented segmented--full" role="tablist" aria-label="Episoden-Bereiche" data-seg-id="course-subtab">' +
-      '<button type="button" role="tab" class="segmented-btn' +
-      (uiState.courseSubTab === 'script' ? ' is-active' : '') +
-      '" aria-selected="' +
-      (uiState.courseSubTab === 'script' ? 'true' : 'false') +
-      '" data-action="course-subtab" data-tab="script">' +
-      GGI1.UI.svgIcon('book', 'icon--sm') +
-      ' Kurz-Skript &amp; Falle</button>' +
-      '<button type="button" role="tab" class="segmented-btn' +
-      (uiState.courseSubTab === 'quiz' ? ' is-active' : '') +
-      '" aria-selected="' +
-      (uiState.courseSubTab === 'quiz' ? 'true' : 'false') +
-      '" data-action="course-subtab" data-tab="quiz">' +
-      GGI1.UI.svgIcon('target', 'icon--sm') +
-      ' Mini-Quiz (' +
-      quizSolvedCount +
-      '/' +
-      quizList.length +
-      ')</button>' +
-      '<button type="button" role="tab" class="segmented-btn' +
-      (uiState.courseSubTab === 'notes' ? ' is-active' : '') +
-      '" aria-selected="' +
-      (uiState.courseSubTab === 'notes' ? 'true' : 'false') +
-      '" data-action="course-subtab" data-tab="notes">' +
-      GGI1.UI.svgIcon('note', 'icon--sm') +
-      ' Notizen' +
-      (hasNote ? ' •' : '') +
-      '</button>' +
+      '<div id="course-subtabs-host" class="segmented segmented--full" role="tablist" aria-label="Episoden-Bereiche" data-seg-id="course-subtab">' +
+      subtabsInnerHtml +
       '</div>' +
-      renderCourseSubPanel(activeEp, storeState) +
+      '<div id="course-subpanel-host">' +
+      subPanelHtml +
+      '</div>' +
       '</div>' +
       '</div>';
     syncSegmented(el);
@@ -1922,7 +1963,9 @@
       (uiState.refTab === 'traps' ? 'true' : 'false') +
       '" data-action="ref-tab" data-tab="traps">' +
       GGI1.UI.svgIcon('alert', 'icon--sm') +
-      ' Top-15 Prüfungsfallen</button>' +
+      ' Top-' +
+      traps.length +
+      ' Prüfungsfallen</button>' +
       '<button type="button" role="tab" class="segmented-btn' +
       (uiState.refTab === 'matrix' ? ' is-active' : '') +
       '" aria-selected="' +
@@ -2009,7 +2052,9 @@
         '<div class="sheet">' +
         '<div class="sheet-header">' +
         '<div>' +
-        '<h2>Top-15 Prüfungsfallen in GGI 1</h2>' +
+        '<h2>Top-' +
+        traps.length +
+        ' Prüfungsfallen in GGI 1</h2>' +
         '<p class="sheet-subtitle">Direkter Falsch-vs.-Richtig-Vergleich der häufigsten Fehlerquellen aus dem Skript.</p>' +
         '</div>' +
         '</div>' +
@@ -3279,7 +3324,12 @@
             result: res
           };
           if (GGI1.STORE) {
-            GGI1.STORE.setPlaylistQuizSolved(ep.id, qIdx, res.correct);
+            skipNextCourseRerender = true;
+            try {
+              GGI1.STORE.setPlaylistQuizSolved(ep.id, qIdx, res.correct);
+            } finally {
+              skipNextCourseRerender = false;
+            }
           }
           renderCourse();
         }
@@ -3307,7 +3357,12 @@
           result: res
         };
         if (GGI1.STORE) {
-          GGI1.STORE.setPlaylistQuizSolved(ep.id, qIdx, res.correct);
+          skipNextCourseRerender = true;
+          try {
+            GGI1.STORE.setPlaylistQuizSolved(ep.id, qIdx, res.correct);
+          } finally {
+            skipNextCourseRerender = false;
+          }
         }
         renderCourse();
       });
@@ -3773,7 +3828,9 @@
       if (uiState.activeView === 'overview') {
         renderOverview();
       } else if (uiState.activeView === 'course') {
-        renderCourse();
+        if (!skipNextCourseRerender) {
+          renderCourse();
+        }
       } else if (uiState.activeView === 'syllabus') {
         if (reason === 'topicStatus' || reason === 'topicFlag' || reason === 'video' || reason === 'kgue') {
           updateSyllabusCountsOnly();

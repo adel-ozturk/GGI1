@@ -4230,7 +4230,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Category 9: Teil 2: C/C++-Lückencode & Codescape — 10 exam-verified templates
+  // Category 9: Teil 2: C/C++-Lückencode & Codescape — 12 exam-verified templates
   // ---------------------------------------------------------------------------
 
   const C_CODING_GENERATORS = [
@@ -5241,7 +5241,6 @@
         expectedIndex: null,
         acceptedFormats: [],
         gaps,
-        gaps,
         freeWrite: {
           signature: 'struct Node { struct Node *pSibling; struct Node *pFirstSon; };\nvoid Push(Node *n); Node* Pop();\nint TreeTraverse(Node *cur, Node *target);',
           requirements: [
@@ -5359,7 +5358,16 @@
 
       const gaps = [
         {
-          label: 'Lücke 1 (neuen Knoten vor cur verketten, mit Semikolon)',
+          label: 'Lücke 1 (Laufzeiger prev und cur weitersetzen, mit Semikolon)',
+          expected: 'prev = cur; cur = cur->next;',
+          acceptedFormats: [],
+          points: 2,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'Zeiger weitersetzen'
+        },
+        {
+          label: 'Lücke 2 (neuen Knoten vor cur verketten, mit Semikolon)',
           expected: 'neu->next = cur;',
           acceptedFormats: [],
           points: 3,
@@ -5368,22 +5376,13 @@
           placeholder: 'Nachfolger von neu setzen'
         },
         {
-          label: 'Lücke 2 (Vorgänger auf neu zeigen lassen, mit Semikolon)',
+          label: 'Lücke 3 (Vorgänger auf neu zeigen lassen, mit Semikolon)',
           expected: 'prev->next = neu;',
           acceptedFormats: [],
           points: 2,
           type: 'code',
           codeCheck: true,
           placeholder: 'Vorgänger umhängen'
-        },
-        {
-          label: 'Lücke 3 (Laufzeiger prev und cur weitersetzen, mit Semikolon)',
-          expected: 'prev = cur; cur = cur->next;',
-          acceptedFormats: [],
-          points: 2,
-          type: 'code',
-          codeCheck: true,
-          placeholder: 'Zeiger weitersetzen'
         }
       ];
       return {
@@ -5399,12 +5398,12 @@
           'void insertBefore(struct List *l, int targetKey, struct Node *neu) {\n' +
           '    struct Node *prev = NULL, *cur = l->first;\n' +
           '    while (cur != NULL && cur->key != targetKey) {\n' +
-          '        /* LÜCKE 3 */\n' +
+          '        /* LÜCKE 1 */\n' +
           '    }\n' +
           '    if (cur == NULL) return;\n' +
-          '    /* LÜCKE 1 */\n' +
+          '    /* LÜCKE 2 */\n' +
           '    if (prev == NULL) l->first = neu;\n' +
-          '    else /* LÜCKE 2 */\n' +
+          '    else /* LÜCKE 3 */\n' +
           '}',
         options: null,
         placeholder: 'C-Ausdruck / Codezeile eingeben',
@@ -5808,7 +5807,7 @@
     s = s.replace(/->|→/g, ' ');
     const tokens = s
       .split(/[\s,;]+/)
-      .map((t) => t.trim())
+      .map((t) => t.trim().replace(/^\+(?=\d)/, ''))
       .filter(Boolean);
     return tokens.join(' ').toLowerCase();
   }

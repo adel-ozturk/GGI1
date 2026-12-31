@@ -21,7 +21,7 @@
   }
 
   function formatInlineCode(str) {
-    return GGI1.UI.escHtml(str || '').replace(/`([^`]+)`/g, '<code>$1</code>');
+    return GGI1.UI.formatInlineCode(str);
   }
 
   function formatMultiline(text) {
@@ -180,7 +180,15 @@
       if (!parsed || !Array.isArray(parsed.questions) || parsed.questions.length === 0) {
         return false;
       }
-      const rem = Math.max(1, Math.floor(Number(parsed.remainingSec) || EXAM_DURATION_SEC));
+      const savedRem = Number.isFinite(Number(parsed.remainingSec))
+        ? Number(parsed.remainingSec)
+        : EXAM_DURATION_SEC;
+      const savedAt = Number(parsed.savedAt);
+      const elapsedSec =
+        Number.isFinite(savedAt) && savedAt > 0
+          ? Math.max(0, Math.floor((Date.now() - savedAt) / 1000))
+          : 0;
+      const rem = Math.max(0, Math.floor(savedRem - elapsedSec));
       const idx = Math.max(0, Math.min(parsed.questions.length - 1, Number(parsed.currentIndex) || 0));
       state.exam = {
         status: 'running',
@@ -195,7 +203,12 @@
         summary: null
       };
       state.mode = 'exam';
-      startExamInterval();
+      if (rem <= 0) {
+        showToast('Zeit abgelaufen, Klausur wird automatisch ausgewertet.', 'warn');
+        finishExam({ skipRender: true });
+      } else {
+        startExamInterval();
+      }
       return true;
     } catch (_e) {
       return false;
@@ -317,7 +330,7 @@
     render();
   }
 
-  function finishExam() {
+  function finishExam(opts) {
     if (!state.exam || state.exam.status !== 'running') return;
     clearExamInterval();
     clearActiveExam();
@@ -337,6 +350,7 @@
       m4: { score: 0, maxScore: 0, correct: 0, total: 0 }
     };
     const topicPerformance = {};
+    const drillEntries = [];
     const evaluated = [];
 
     exam.questions.forEach((q, idx) => {
@@ -373,10 +387,7 @@
         if (check.correct || (pts > 0 && earned / pts >= 0.5)) topicPerformance[q.topicId].correct += 1;
       }
 
-      // Record mistakes & drill stats cleanly in STORE
-      if (STORE) {
-        STORE.recordDrillResult(q, check.correct);
-      }
+      drillEntries.push({ question: q, correct: check.correct });
 
       evaluated.push({
         index: idx,
@@ -391,31 +402,36 @@
 
     // Auto-flag weak topics (< 50 %) in STORE
     const autoFlaggedTopics = [];
-    if (STORE) {
-      Object.keys(topicPerformance).forEach((topicId) => {
-        const tp = topicPerformance[topicId];
-        if (tp.total > 0 && tp.correct / tp.total < 0.5) {
-          STORE.toggleTopicFlag(topicId, true);
-          autoFlaggedTopics.push(topicId);
-        }
-      });
-    }
+    Object.keys(topicPerformance).forEach((topicId) => {
+      const tp = topicPerformance[topicId];
+      if (tp.total > 0 && tp.correct / tp.total < 0.5) {
+        autoFlaggedTopics.push(topicId);
+      }
+    });
 
     const ratio = maxPoints > 0 ? totalPoints / maxPoints : 0;
     const gradeInfo = QUIZZES.estimateGrade(ratio);
 
+    const examResultPayload = {
+      score: totalPoints,
+      maxScore: maxPoints,
+      ratio,
+      grade: gradeInfo.grade,
+      passed: gradeInfo.passed,
+      durationSec,
+      totalQuestions: exam.questions.length,
+      correctCount,
+      moduleBreakdown
+    };
+
     if (STORE) {
-      STORE.recordExamResult({
-        score: totalPoints,
-        maxScore: maxPoints,
-        ratio,
-        grade: gradeInfo.grade,
-        passed: gradeInfo.passed,
-        durationSec,
-        totalQuestions: exam.questions.length,
-        correctCount,
-        moduleBreakdown
-      });
+      if (typeof STORE.recordExamSubmission === 'function') {
+        STORE.recordExamSubmission(drillEntries, autoFlaggedTopics, examResultPayload);
+      } else {
+        drillEntries.forEach((entry) => STORE.recordDrillResult(entry.question, entry.correct));
+        autoFlaggedTopics.forEach((topicId) => STORE.toggleTopicFlag(topicId, true));
+        STORE.recordExamResult(examResultPayload);
+      }
     }
 
     exam.status = 'finished';
@@ -438,7 +454,9 @@
       'Auswertung fertig: ' + gradeInfo.percent + ' % (' + gradeInfo.label + ')',
       gradeInfo.passed ? 'ok' : 'warn'
     );
-    render();
+    if (!opts || !opts.skipRender) {
+      render();
+    }
   }
 
   /* =========================================================================

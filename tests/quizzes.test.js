@@ -851,3 +851,30 @@ test('New exam-gap generators (BST delete, Selection/Bubble/String sort, 4-Bit a
   const avg = sumTotal / 30;
   assert.ok(avg >= 88 && avg <= 92, `average totalPoints=${avg.toFixed(2)} outside [88, 92]`);
 });
+
+test('Regression: leading + on numeric sequence tokens accepted without breaking RAII +A/-A, and multi-gap markers are top-to-bottom', () => {
+  // Leading + on numeric tokens (e.g. two's complement / C integer output)
+  const seqQ = { type: 'sequence', expected: '1 1', acceptedFormats: [] };
+  assert.equal(QUIZZES.checkAnswer(seqQ, '+1 1').correct, true);
+  assert.equal(QUIZZES.checkAnswer(seqQ, '+1, +1').correct, true);
+  assert.equal(QUIZZES.checkAnswer(seqQ, '-1 1').correct, false);
+
+  // Non-numeric signed tokens (e.g. C++ RAII ctor/dtor trace) must stay strictly sign-sensitive
+  const raiiQ = { type: 'sequence', expected: '+A+B-B+C-C-A', acceptedFormats: ['+A +B -B +C -C -A'] };
+  assert.equal(QUIZZES.checkAnswer(raiiQ, '+A +B -B +C -C -A').correct, true);
+  assert.equal(QUIZZES.checkAnswer(raiiQ, 'A B -B C -C -A').correct, false);
+
+  // Every multi-gap c_coding question must display /* LÜCKE 1 */, /* LÜCKE 2 */, ... in ascending source order
+  let sawInsertBefore = false;
+  for (let i = 0; i < 120; i++) {
+    const q = QUIZZES.generateQuestion('c_coding', 70000 + i);
+    if (!Array.isArray(q.gaps) || q.gaps.length < 2 || !q.code) continue;
+    if (q.title.includes('insertBefore')) sawInsertBefore = true;
+    const markers = [...q.code.matchAll(/\/\*\s*LÜCKE\s+(\d+)\s*\*\//g)].map((m) => Number(m[1]));
+    if (markers.length > 0) {
+      const expectedOrder = q.gaps.map((_, idx) => idx + 1);
+      assert.deepEqual(markers, expectedOrder, `${q.id} (${q.title}) markers out of order: ${markers.join(',')}`);
+    }
+  }
+  assert.ok(sawInsertBefore, 'must verify insertBefore gap ordering');
+});

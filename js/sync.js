@@ -10,6 +10,7 @@
   let autoPushTimer = null;
   let syncInFlight = null;
   let dirtySeq = 0;
+  let configEpoch = 0;
   let autoSyncInitialized = false;
   let lastAutoSyncAt = 0;
   const listeners = new Set();
@@ -27,6 +28,9 @@
   }
 
   function hasStorage() {
+    if (global.GGI1 && global.GGI1.UI && typeof global.GGI1.UI.hasStorage === 'function') {
+      return global.GGI1.UI.hasStorage();
+    }
     try {
       return typeof global.localStorage !== 'undefined' && global.localStorage !== null;
     } catch (_e) {
@@ -133,7 +137,10 @@
     return actionLabel + ' fehlgeschlagen (HTTP ' + status + ').';
   }
 
-  function updateSyncMeta(patch, statusOverride) {
+  function updateSyncMeta(patch, statusOverride, expectedEpoch) {
+    if (expectedEpoch !== undefined && expectedEpoch !== configEpoch) {
+      return loadConfig();
+    }
     const cfg = loadConfig();
     const next = Object.assign({}, cfg, patch);
     writeConfig(next);
@@ -761,6 +768,7 @@
     },
 
     clearConfig() {
+      configEpoch += 1;
       if (autoPushTimer) {
         clearTimeout(autoPushTimer);
         autoPushTimer = null;
@@ -775,20 +783,16 @@
       notify('idle');
     },
 
-    isConfigured() {
-      const cfg = loadConfig();
-      return Boolean(cfg.token);
-    },
-
     async pushNow() {
       if (autoPushTimer) {
         clearTimeout(autoPushTimer);
         autoPushTimer = null;
       }
+      const epoch = configEpoch;
       const cfg = loadConfig();
       if (!cfg.token) {
         const msg = 'Kein GitHub-Token hinterlegt. Bitte Token mit Scope „gist“ speichern.';
-        updateSyncMeta({ lastStatus: 'error', lastError: msg });
+        updateSyncMeta({ lastStatus: 'error', lastError: msg }, undefined, epoch);
         throw new Error(msg);
       }
       if (!global.GGI1 || !global.GGI1.STORE) {
@@ -810,8 +814,12 @@
         if (err && err.isNetwork) {
           patch.pendingPush = true;
         }
-        updateSyncMeta(patch);
+        updateSyncMeta(patch, undefined, epoch);
         throw err;
+      }
+
+      if (epoch !== configEpoch) {
+        return { ok: false, cancelled: true };
       }
 
       const now = new Date().toISOString();
@@ -821,7 +829,7 @@
         lastSyncAt: now,
         lastStatus: 'ok',
         lastError: ''
-      });
+      }, undefined, epoch);
 
       return {
         ok: true,
@@ -832,10 +840,11 @@
     },
 
     async pullNow() {
+      const epoch = configEpoch;
       const cfg = loadConfig();
       if (!cfg.gistId) {
         const msg = 'Keine Gist-ID vorhanden. Bitte bestehende Gist-ID eintragen oder zuerst hochladen.';
-        updateSyncMeta({ lastStatus: 'error', lastError: msg });
+        updateSyncMeta({ lastStatus: 'error', lastError: msg }, undefined, epoch);
         throw new Error(msg);
       }
       if (!global.GGI1 || !global.GGI1.STORE) {
@@ -848,8 +857,12 @@
       try {
         parsed = await fetchRemoteGistJson(cfg);
       } catch (err) {
-        updateSyncMeta({ lastStatus: 'error', lastError: err.message || 'Abruf fehlgeschlagen.' });
+        updateSyncMeta({ lastStatus: 'error', lastError: err.message || 'Abruf fehlgeschlagen.' }, undefined, epoch);
         throw err;
+      }
+
+      if (epoch !== configEpoch) {
+        return { ok: false, cancelled: true };
       }
 
       const mergeRes = global.GGI1.STORE.mergeState(parsed, { fromSync: true });
@@ -858,7 +871,7 @@
         lastSyncAt: now,
         lastStatus: 'ok',
         lastError: ''
-      });
+      }, undefined, epoch);
 
       return {
         ok: true,
@@ -878,11 +891,12 @@
         autoPushTimer = null;
       }
 
+      const epoch = configEpoch;
       const run = (async () => {
         const cfg = loadConfig();
         if (!cfg.token && !cfg.gistId) {
           const msg = 'Kein GitHub-Token und keine Gist-ID hinterlegt.';
-          updateSyncMeta({ lastStatus: 'error', lastError: msg });
+          updateSyncMeta({ lastStatus: 'error', lastError: msg }, undefined, epoch);
           throw new Error(msg);
         }
         if (!global.GGI1 || !global.GGI1.STORE) {
@@ -892,6 +906,7 @@
         // Case A: First upload (no gistId yet, token present) -> create private Gist
         if (!cfg.gistId) {
           const created = await SYNC.pushNow();
+          if (created && created.cancelled) return created;
           return {
             ok: true,
             gistId: created.gistId,
@@ -921,9 +936,13 @@
             if (err && err.isNetwork && cfg.token) {
               patch.pendingPush = true;
             }
-            updateSyncMeta(patch);
+            updateSyncMeta(patch, undefined, epoch);
             throw err;
           }
+        }
+
+        if (epoch !== configEpoch) {
+          return { ok: false, cancelled: true };
         }
 
         let mergeRes = { changed: false, state: global.GGI1.STORE.getState() };
@@ -949,8 +968,12 @@
             if (err && err.isNetwork) {
               patch.pendingPush = true;
             }
-            updateSyncMeta(patch);
+            updateSyncMeta(patch, undefined, epoch);
             throw err;
+          }
+
+          if (epoch !== configEpoch) {
+            return { ok: false, cancelled: true };
           }
 
           const now = new Date().toISOString();
@@ -960,7 +983,7 @@
             lastSyncAt: now,
             lastStatus: 'ok',
             lastError: ''
-          });
+          }, undefined, epoch);
           lastAutoSyncAt = Date.now();
           return {
             ok: true,
@@ -979,7 +1002,7 @@
           lastSyncAt: now,
           lastStatus: 'ok',
           lastError: ''
-        });
+        }, undefined, epoch);
         lastAutoSyncAt = Date.now();
         return {
           ok: true,
@@ -998,6 +1021,12 @@
       } finally {
         if (syncInFlight === run) {
           syncInFlight = null;
+          if (epoch === configEpoch && !autoPushTimer) {
+            const afterCfg = loadConfig();
+            if (afterCfg.pendingPush && afterCfg.autoSync && afterCfg.token && afterCfg.lastStatus !== 'error') {
+              SYNC.scheduleAutoPush();
+            }
+          }
         }
       }
     },
