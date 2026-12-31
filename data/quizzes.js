@@ -660,6 +660,108 @@
     );
   }
 
+  function genSelectionSortStep(rng) {
+    const usePreset = rng() < 0.25;
+    const arr = usePreset ? [5, 2, 8, 1, 7] : uniqueInts(rng, 6, 5, 95);
+    const passCount = usePreset ? 2 : randInt(rng, 2, 3);
+    const work = arr.slice();
+    const traceLines = [`Start: [${work.join(', ')}]`];
+    for (let i = 0; i < passCount; i++) {
+      let minIdx = i;
+      for (let j = i + 1; j < work.length; j++) {
+        if (work[j] < work[minIdx]) minIdx = j;
+      }
+      const tmp = work[i];
+      work[i] = work[minIdx];
+      work[minIdx] = tmp;
+      traceLines.push(`Durchlauf i=${i} (Min=${work[i]} an Position ${i}): [${work.join(', ')}]`);
+    }
+    const expectedStr = work.join(', ');
+    return {
+      id: nextId('quicksort', 'sel_sort'),
+      categoryId: 'quicksort',
+      moduleId: 'm3',
+      topicId: TOPIC_MAP.complexity_sort,
+      title: `Selection Sort (Kap. 7.1): Feld nach ${passCount} Durchläufen`,
+      type: 'text',
+      prompt: `Auf das Feld A wird Selection Sort exakt nach Skript Kap. 7.1 (in Durchlauf i = 0..${passCount - 1} jeweils Minimum in A[i..r] suchen und mit A[i] tauschen) angewendet. Wie lautet das gesamte Feld nach ${passCount} äußeren Durchläufen?`,
+      code: `A = [${arr.join(', ')}]\nGesucht: Zustand nach ${passCount} äußeren Durchläufen (i = 0..${passCount - 1})`,
+      options: null,
+      placeholder: 'Werte mit Komma oder Leerzeichen',
+      expected: expectedStr,
+      expectedIndex: null,
+      acceptedFormats: [work.join(' ')],
+      explanation: `Selection-Sort-Spur (Kap. 7.1):\n${traceLines.join('\n')}\nFeld nach ${passCount} Durchläufen: [${expectedStr}].`,
+      scriptRef: 'Skript Kap. 7.1 · S. 192–195 (KGÜ 7.P.a)',
+      points: 3,
+      labPreset: null
+    };
+  }
+
+  function genBubbleSortStep(rng) {
+    const usePreset = rng() < 0.25;
+    const arr = usePreset ? [5, 2, 8, 1, 7] : uniqueInts(rng, 6, 5, 95);
+    const passCount = randInt(rng, 1, 2);
+    const work = arr.slice();
+    const traceLines = [`Start: [${work.join(', ')}]`];
+    // Exact BubbleSort_ausSkript.c: for (i = 0; i < passCount; i++) for (j = r; j > i; j--) if (A[j-1] > A[j]) swap
+    for (let i = 0; i < passCount; i++) {
+      for (let j = work.length - 1; j > i; j--) {
+        if (work[j - 1] > work[j]) {
+          const tmp = work[j - 1];
+          work[j - 1] = work[j];
+          work[j] = tmp;
+        }
+      }
+      traceLines.push(`Durchlauf i=${i} (j von ${work.length - 1} nach ${i + 1}): [${work.join(', ')}]`);
+    }
+    const expectedStr = work.join(', ');
+    return {
+      id: nextId('quicksort', 'bub_sort'),
+      categoryId: 'quicksort',
+      moduleId: 'm3',
+      topicId: TOPIC_MAP.complexity_sort,
+      title: `Bubble Sort (Kap. 7.1): Feld nach ${passCount} äußeren Durchläufen`,
+      type: 'text',
+      prompt: `Auf das Feld A wird Bubble Sort exakt nach Skript Kap. 7.1 angewendet (innere Schleife j läuft von r = ${arr.length - 1} rückwärts bis i + 1; bei A[j-1] > A[j] tauschen — das kleinste Element blubbert nach links!). Wie lautet das Feld nach ${passCount} äußeren Durchläufen (i = 0..${passCount - 1})?`,
+      code: `A = [${arr.join(', ')}]\nfor (i = 0; i < ${passCount}; i++) for (j = ${arr.length - 1}; j > i; j--) if (A[j-1] > A[j]) swap(A[j-1], A[j]);`,
+      options: null,
+      placeholder: 'Werte mit Komma oder Leerzeichen',
+      expected: expectedStr,
+      expectedIndex: null,
+      acceptedFormats: [work.join(' ')],
+      explanation: `Bubble-Sort-Spur nach Skript (j läuft rückwärts → kleinstes Element landet links an A[i]):\n${traceLines.join('\n')}\nFeld nach ${passCount} Durchläufen: [${expectedStr}].`,
+      scriptRef: 'Skript Kap. 7.1 · S. 200–204 (KGÜ 7.P.a)',
+      points: 3,
+      labPreset: null
+    };
+  }
+
+  function genStringSortPointerMc(rng) {
+    return buildMcQuestion(
+      {
+        id: nextId('quicksort', 'str_sort_ptr'),
+        categoryId: 'quicksort',
+        moduleId: 'm3',
+        topicId: TOPIC_MAP.complexity_sort,
+        title: 'String-Sortierung (Verständnisfragen): `char *sortiert[]` statt `strcpy`',
+        prompt: 'Ein Wörterbuch liegt als 2D-Array `char wort[50][25]` vor. Beim direkten Bubble-Sort werden pro Vertauschung dreimal ganze Strings per `strcpy` kopiert. Wie beschleunigt man den Tausch ohne den Sortieralgorithmus zu wechseln?',
+        code: 'char wort[50][25];\nchar *sortiert[50]; // zeigt auf wort[0..49]',
+        explanation: 'Ein zusätzliches 1D-Zeiger-Array `char *sortiert[50]` verweist auf die Zeilen von `wort`. Beim Sortieren werden in O(1) nur noch Zeiger (`char *tmp = s[j-1]; s[j-1] = s[j]; s[j] = tmp;`) getauscht, während die Zeichenketten im 2D-Array unverändert stehen bleiben.',
+        scriptRef: 'Skript Kap. 5.1 & 7.1 (Verständnisfragen S. 17–20)',
+        points: 2,
+        labPreset: null
+      },
+      'Ein 1D-Zeiger-Array `char *sortiert[]` auf die Zeilen legen und beim Sortieren nur Zeiger statt kompletter Strings per `strcpy` tauschen',
+      [
+        'Alle Strings in einem einzigen `char`-Array ohne Nullterminator aneinanderhängen',
+        '`strcpy` durch `strcmp` ersetzen, weil `strcmp` Strings direkt vertauscht',
+        'Die Zeilenlänge `25` auf `100` erhöhen, damit jeder Swap in O(1) läuft'
+      ],
+      rng
+    );
+  }
+
   function generateQuicksortCategory(rng, forcedSub) {
     const fns = [
       genQuicksortPartitionK,
@@ -670,6 +772,9 @@
       genHeapsortOrderAndExtract,
       genHeapPropertyClassifier,
       genInsertionSortStep,
+      genSelectionSortStep,
+      genBubbleSortStep,
+      genStringSortPointerMc,
       genCountingSortQuestion
     ];
     if (forcedSub === 'qs') return pick(rng, fns.slice(0, 3))(rng);
@@ -811,7 +916,7 @@
       acceptedFormats: [],
       explanation: `${base}^${exp} = ${res.value}. Durch fortgesetztes Quadrieren benötigt fastpow lediglich ${res.callCount || res.steps.length} Aufrufe statt ${exp} Multiplikationen → O(log e).`,
       scriptRef: 'Skript Kap. 6.3 · S. 175–179 (KGÜ 6.N.d)',
-      points: 2,
+      points: 3,
       labPreset: null
     };
   }
@@ -835,7 +940,7 @@
         code: `N = ${n},  while (r >= l) { zaehler++; k = (l + r) / 2; ... }`,
         explanation: `Bei jedem Durchlauf wird der Suchbereich mindestens halbiert. Für N = ${n} gilt im Worst Case (nicht vorhanden, stets rechte Hälfte): floor(log₂(${n})) + 1 = ${Math.floor(Math.log2(n))} + 1 = ${exactMax} Durchläufe.`,
         scriptRef: 'Skript Kap. 6.4 · S. 180–188',
-        points: 2,
+        points: 3,
         labPreset: null
       },
       String(exactMax),
@@ -1202,7 +1307,7 @@
         acceptedFormats: [],
         explanation: `${sc.why} Maximale gleichzeitige Tiefe: ${sc.maxDepth} Frames (${sc.stack.join(' -> ')}).`,
         scriptRef: 'Skript Kap. 4.1 & 8.2 · S. 104–110 (Probeklausur G1)',
-        points: 2,
+        points: 3,
         labPreset: null
       };
     }
@@ -1224,7 +1329,7 @@
       acceptedFormats: [sc.stack.join(' '), sc.stack.join(' -> ')],
       explanation: `${sc.why}\nAktiver Call-Stack (unten → oben): ${expectedStr}.`,
       scriptRef: 'Skript Kap. 4.1 & 8.2 · S. 104–110 (Probeklausur G1)',
-      points: 2,
+      points: 3,
       labPreset: null
     };
   }
@@ -1324,7 +1429,7 @@
         code: 'char a[2][20] = {"Hallo", "Welt"};\nchar *b[2]    = {"Hallo", "Welt"};',
         explanation: 'a enthält schreibbare Kopien im 2D-Array; b enthält Zeiger auf Read-Only-Stringliterale (Änderung über b[0][0] = ... ist undefiniertes Verhalten!). Dafür lassen sich Einträge in b in O(1) durch Zeigertausch vertauschen, während a strcpy benötigt.',
         scriptRef: 'Skript Kap. 5.1 · S. 123–128 (Verständnisfragen)',
-        points: 2,
+        points: 3,
         labPreset: null
       },
       'a[0][0] = \'h\' ist erlaubt; b[0][0] = \'h\' ist undefiniert (Read-Only-Literal), aber Zeiger b[0] und b[1] lassen sich in O(1) tauschen',
@@ -1734,10 +1839,164 @@
     };
   }
 
+  function genFourBitAddOverflow(rng) {
+    const pairs = [
+      { a: 0b1011, b: 0b0001 }, // PDF S.8: 1011 (-5 / 11) + 0001 (1 / 1) = 1100 (-4 / 12) -> kein Überlauf
+      { a: 0b1011, b: 0b0110 }, // PDF S.8: 1011 (-5 / 11) + 0110 (6 / 6) = 0001 (1 / 1) -> nur unsigned-Überlauf
+      { a: 0b0110, b: 0b0101 }, // 0110 (+6 / 6) + 0101 (+5 / 5) = 1011 (-5 / 11) -> nur signed-Überlauf
+      { a: 0b1010, b: 0b1001 }, // 1010 (-6 / 10) + 1001 (-7 / 9) = 0011 (+3 / 3) -> beide Überlauf
+      { a: 0b0101, b: 0b0010 }, // 0101 (+5 / 5) + 0010 (+2 / 2) = 0111 (+7 / 7) -> kein Überlauf
+      { a: 0b1100, b: 0b0111 }  // 1100 (-4 / 12) + 0111 (+7 / 7) = 0011 (+3 / 3) -> nur unsigned-Überlauf
+    ];
+    const p = pick(rng, pairs);
+    const bin4 = (v) => (v & 0xf).toString(2).padStart(4, '0');
+    const toSigned4 = (v) => ((v & 0xf) >= 8 ? (v & 0xf) - 16 : (v & 0xf));
+    const ua = p.a;
+    const ub = p.b;
+    const sa = toSigned4(ua);
+    const sb = toSigned4(ub);
+    const sumRaw = ua + ub;
+    const res4 = sumRaw & 0xf;
+    const uRes = res4;
+    const sRes = toSigned4(res4);
+    const uOv = sumRaw > 15;
+    const sOv = sa + sb < -8 || sa + sb > 7;
+
+    const ovLabel =
+      uOv && sOv
+        ? 'Beide (signed- und unsigned-Überlauf)'
+        : uOv
+          ? 'Nur unsigned-Überlauf'
+          : sOv
+            ? 'Nur signed-Überlauf'
+            : 'Kein Überlauf';
+
+    const codeBlock =
+      `   ${bin4(ua)}  (signed: ${sa}, unsigned: ${ua})\n` +
+      ` + ${bin4(ub)}  (signed: ${sb}, unsigned: ${ub})\n` +
+      ` ------`;
+
+    if (rng() < 0.55) {
+      const allOv = [
+        'Kein Überlauf',
+        'Nur unsigned-Überlauf',
+        'Nur signed-Überlauf',
+        'Beide (signed- und unsigned-Überlauf)'
+      ];
+      return buildMcQuestion(
+        {
+          id: nextId('bits_control', 'add4bit_ov'),
+          categoryId: 'bits_control',
+          moduleId: 'm1',
+          topicId: TOPIC_MAP.bits_2comp,
+          title: '4-Bit-Binäraddition & Überlauf (Verständnisfragen S. 7–8)',
+          prompt: `Addiere die beiden 4-Bit-Zahlen ${bin4(ua)} und ${bin4(ub)} (Ergebnis auf 4 Bit begrenzt: ${bin4(res4)}, signed: ${sRes}, unsigned: ${uRes}). Welcher Überlauf tritt dabei auf?`,
+          code: codeBlock,
+          explanation: `Unsigned: ${ua} + ${ub} = ${ua + ub} (gültig 0..15 → ${uOv ? 'Überlauf!' : 'kein Überlauf'}). Signed (2er-Komplement): (${sa}) + (${sb}) = ${sa + sb} (gültig −8..+7 → ${sOv ? 'Überlauf!' : 'kein Überlauf'}). Ergebnis: ${ovLabel}.`,
+          scriptRef: 'Skript Kap. 3.1–3.2 (Verständnisfragen S. 7–8)',
+          points: 3,
+          labPreset: null
+        },
+        ovLabel,
+        allOv.filter((x) => x !== ovLabel),
+        rng
+      );
+    }
+
+    const expectedStr = `${sRes} ${uRes}`;
+    return {
+      id: nextId('bits_control', 'add4bit_val'),
+      categoryId: 'bits_control',
+      moduleId: 'm1',
+      topicId: TOPIC_MAP.bits_2comp,
+      title: '4-Bit-Binäraddition: signed- & unsigned-Ergebnis (Verständnisfragen)',
+      type: 'text',
+      prompt: `Addiere die beiden 4-Bit-Binärzahlen ${bin4(ua)} + ${bin4(ub)} (Ergebnis wird auf 4 Bit gekürzt). Gib das 4-Bit-Ergebnis zuerst als signed (−8..+7) und dann als unsigned (0..15) getrennt durch Leerzeichen an.`,
+      code: codeBlock,
+      options: null,
+      placeholder: 'Zwei Dezimalzahlen mit Leerzeichen',
+      expected: expectedStr,
+      expectedIndex: null,
+      acceptedFormats: [`${sRes}, ${uRes}`],
+      explanation: `${bin4(ua)} + ${bin4(ub)} = ${bin4(res4)} (4-Bit-Summe). Als 4-Bit signed (2er-Komplement): ${sRes}; als 4-Bit unsigned: ${uRes} (${ovLabel}).`,
+      scriptRef: 'Skript Kap. 3.1–3.2 (Verständnisfragen S. 7–8)',
+      points: 3,
+      labPreset: null
+    };
+  }
+
+  function genAssignmentLValue(rng) {
+    if (rng() < 0.5) {
+      return buildMcQuestion(
+        {
+          id: nextId('bits_control', 'lvalue_assign_mc'),
+          categoryId: 'bits_control',
+          moduleId: 'm1',
+          topicId: TOPIC_MAP.control_flow,
+          title: 'Zuweisung & lValue-Falle in C (Verständnisfragen S. 9–10)',
+          prompt: 'Gegeben sei `int a = 1, b = 2, c = 3;` in C. Welche der folgenden Anweisungen ist in C ein Compilerfehler wegen eines unzulässigen lValue?',
+          code: 'int a = 1, b = 2, c = 3;',
+          explanation: 'Der Zuweisungsoperator `=` ist rechtsassoziativ (`a = b = c` bedeutet `a = (b = c)` → OK). In C liefert `(a = b)` aber einen rValue (reinen Wert), keinen lValue — deshalb ist `(a = b) = c;` ein Compilerfehler! `(a += a) + b;` ist syntaktisch zulässig (`+ b` wird verworfen).',
+          scriptRef: 'Skript Kap. 3.4 (Verständnisfragen S. 9–10)',
+          points: 3,
+          labPreset: null
+        },
+        '(a = b) = c;',
+        ['a = b = c;', 'a += a + b;', '(a += a) + b;'],
+        rng
+      );
+    }
+
+    const a0 = pick(rng, [2, 3]);
+    const b0 = pick(rng, [3, 4]);
+    const c0 = pick(rng, [4, 5]);
+    // Step 1: c += a * b
+    let a = a0;
+    let b = b0;
+    let c = c0 + a * b;
+    // Step 2: c = (a *= a) + b
+    a = a * a;
+    c = a + b;
+    // Step 3: c = (a++) * (--b)
+    b = b - 1;
+    c = a * b;
+    a = a + 1;
+
+    return {
+      id: nextId('bits_control', 'lvalue_assign_eval'),
+      categoryId: 'bits_control',
+      moduleId: 'm1',
+      topicId: TOPIC_MAP.control_flow,
+      title: 'Zuweisungs-Ketten & Prä-/Post-Inkrement (Verständnisfragen S. 7–8)',
+      type: 'number',
+      prompt: 'Welchen Wert besitzt die Variable `c` am Ende des folgenden C-Blocks?',
+      code:
+        `int a = ${a0}, b = ${b0}, c = ${c0};\n` +
+        `c += a * b;\n` +
+        `c = (a *= a) + b;\n` +
+        `c = (a++) * (--b);`,
+      options: null,
+      placeholder: 'Ganze Zahl eingeben',
+      expected: String(c),
+      expectedIndex: null,
+      acceptedFormats: [],
+      explanation: `1. c = ${c0} + ${a0}*${b0} = ${c0 + a0 * b0}.\n2. a *= a setzt a = ${a0 * a0}, dann c = ${a0 * a0} + ${b0} = ${a0 * a0 + b0}.\n3. a++ liefert noch ${a0 * a0} (danach a = ${a}), --b dekrementiert zuerst auf ${b} → c = ${a0 * a0} * ${b} = ${c}.`,
+      scriptRef: 'Skript Kap. 3.4 (Verständnisfragen S. 7–8)',
+      points: 3,
+      labPreset: null
+    };
+  }
+
   function generateBitsControlCategory(rng, forcedSub) {
     if (forcedSub === 'chain') return genBitwiseChain(rng);
     if (forcedSub === 'shift_macro') {
-      return pick(rng, [genBitShiftTrap, genPreprocessorMacro, genTwoCompInspect])(rng);
+      return pick(rng, [
+        genBitShiftTrap,
+        genPreprocessorMacro,
+        genTwoCompInspect,
+        genFourBitAddOverflow,
+        genAssignmentLValue
+      ])(rng);
     }
     return pick(rng, [
       genTwoCompInspect,
@@ -1745,7 +2004,9 @@
       genBitwiseHexOp,
       genBitwiseChain,
       genBitMaskMc,
-      genPreprocessorMacro
+      genPreprocessorMacro,
+      genFourBitAddOverflow,
+      genAssignmentLValue
     ])(rng);
   }
 
@@ -1961,7 +2222,7 @@
         acceptedFormats: [],
         explanation: `${item.why} Gesuchter Schnittpunkt: n = ${item.nBreak}.`,
         scriptRef: 'Skript Kap. 6.1–6.2 · S. 159–174 (Probeklausur G1)',
-        points: 2,
+        points: 3,
         labPreset: null
       };
     }
@@ -1977,7 +2238,7 @@
         code: `${item.tA}   vs.   ${item.tB}`,
         explanation: `${item.why} Große konstante Vorfaktoren können den asymptotisch besseren Algorithmus B für kleine Eingaben (n < ${item.nBreak}) zunächst langsamer machen.`,
         scriptRef: 'Skript Kap. 6.1–6.2 · S. 159–174 (Probeklausur G1)',
-        points: 2,
+        points: 3,
         labPreset: null
       },
       `Für n > ${item.nBreak} ist B schneller; für kleine n < ${item.nBreak} kann A trotz schlechterer O-Klasse schneller sein`,
@@ -2499,7 +2760,7 @@
       acceptedFormats: [],
       explanation: `Nach schrittweisem Einfügen in den BST besitzen genau ${leaves.length} Knoten weder ein linkes noch ein rechtes Kind (Blätter: ${leaves.join(', ')}).`,
       scriptRef: 'Skript Kap. 9.3 · S. 269–277',
-      points: 3,
+      points: 4,
       labPreset: { lab: 'avl', data: { keys, avl: false, mode: 'incremental' } }
     };
   }
@@ -2547,7 +2808,7 @@
       acceptedFormats: [out.join(', ')],
       explanation: `Eine Queue arbeitet nach FIFO (das älteste Element wird zuerst entnommen). Ausgabe der 5 get()-Aufrufe: ${expectedStr}. (In der Queue verbleiben ${q.join(', ')}.)`,
       scriptRef: 'Skript Kap. 8.3 · S. 256–260 (Probeklausur G1)',
-      points: 2,
+      points: 3,
       labPreset: null
     };
   }
@@ -2614,6 +2875,87 @@
     );
   }
 
+  function genBstDeleteQuestion(rng) {
+    const ALGOS = getAlgos();
+    if (rng() < 0.35) {
+      return buildMcQuestion(
+        {
+          id: nextId('trees_linear', 'bst_delete_cases'),
+          categoryId: 'trees_linear',
+          moduleId: 'm4',
+          topicId: TOPIC_MAP.trees_bst,
+          title: 'BST-Löschen (Kap. 9.3): Die 3 Löschfälle',
+          prompt: 'In einem Binären Suchbaum (BST) soll ein innerer Knoten `v` gelöscht werden, der ZWEI nicht-leere Teilbäume besitzt (Fall 3). Welcher Knoten ersetzt `v`, damit die Suchbaumeigenschaft erhalten bleibt?',
+          code: 'Fall 1: Blatt -> direkt entfernen\nFall 2: 1 Kind -> Kind rückt nach\nFall 3: 2 Kinder -> ?',
+          explanation: 'Bei 2 Kindern ersetzt man den Schlüssel von `v` durch den Inorder-Nachfolger (kleinster Schlüssel im rechten Teilbaum, d. h. einmal rechts, dann maximal links) oder symmetrisch durch den Inorder-Vorgänger (größter Schlüssel im linken Teilbaum). Dieser Ersatzknoten hat höchstens ein Kind und lässt sich nach Fall 1/2 entfernen.',
+          scriptRef: 'Skript Kap. 9.3 · S. 274–277',
+          points: 3,
+          labPreset: { lab: 'bst', data: { keys: [30, 15, 45, 10, 20, 5, 25, 22], deleteKey: 15, avl: false } }
+        },
+        'Der Inorder-Nachfolger (kleinster Knoten im rechten Teilbaum) bzw. Inorder-Vorgänger (größter Knoten im linken Teilbaum)',
+        [
+          'Stets die Wurzel des gesamten Baums',
+          'Das rechte Kind von v, wobei der linke Teilbaum verworfen wird',
+          'Ein beliebiges Blatt des Baums, danach wird der Baum neu sortiert'
+        ],
+        rng
+      );
+    }
+
+    const scenarios = [
+      { keys: [50, 30, 70, 20, 40, 60, 80, 35, 45], delKey: 30 },
+      { keys: [30, 15, 45, 10, 20, 5, 25, 22], delKey: 15 },
+      { keys: [40, 20, 60, 10, 30, 50, 70, 55, 65], delKey: 40 },
+      { keys: [45, 25, 65, 15, 35, 55, 75, 52, 60], delKey: 65 }
+    ];
+    const sc = pick(rng, scenarios);
+    const trace = ALGOS.bstDeleteTrace(sc.keys, sc.delKey);
+    const askReplacement = rng() < 0.55;
+
+    if (askReplacement) {
+      return {
+        id: nextId('trees_linear', 'bst_delete_succ'),
+        categoryId: 'trees_linear',
+        moduleId: 'm4',
+        topicId: TOPIC_MAP.trees_bst,
+        title: `BST-Löschen (Kap. 9.3): Inorder-Nachfolger beim Löschen von ${sc.delKey}`,
+        type: 'number',
+        prompt: `In einen leeren Binären Suchbaum (BST) werden [${sc.keys.join(', ')}] nacheinander eingefügt. Nun wird der Knoten ${sc.delKey} (Fall 3: 2 Kinder) gelöscht und durch seinen Inorder-Nachfolger (kleinster Knoten im rechten Teilbaum) ersetzt. Welcher Schlüssel ersetzt ${sc.delKey}?`,
+        code: `BST Einfügereihenfolge: ${sc.keys.join(', ')}\nLösche Knoten: ${sc.delKey} (mit Inorder-Nachfolger)`,
+        options: null,
+        placeholder: 'Ganze Zahl eingeben',
+        expected: String(trace.replacementKey),
+        expectedIndex: null,
+        acceptedFormats: [],
+        explanation: `Der Inorder-Nachfolger von ${sc.delKey} ist der kleinste Schlüssel im rechten Teilbaum von ${sc.delKey} → ${trace.replacementKey}. Preorder danach: [${trace.traversals.preorder.join(', ')}].`,
+        scriptRef: 'Skript Kap. 9.3 · S. 274–277',
+        points: 4,
+        labPreset: { lab: 'bst', data: { keys: sc.keys, deleteKey: sc.delKey, avl: false } }
+      };
+    }
+
+    const expectedPre = trace.traversals.preorder.join(', ');
+    return {
+      id: nextId('trees_linear', 'bst_delete_pre'),
+      categoryId: 'trees_linear',
+      moduleId: 'm4',
+      topicId: TOPIC_MAP.trees_bst,
+      title: `BST-Löschen (Kap. 9.3): Preorder nach Löschen von ${sc.delKey}`,
+      type: 'text',
+      prompt: `In einen leeren BST werden [${sc.keys.join(', ')}] eingefügt. Danach wird ${sc.delKey} gelöscht (Fall 3: Ersetzen durch den Inorder-Nachfolger = Minimum im rechten Teilbaum). Gib die Preorder-Ausgabe (W-L-R) des resultierenden Baums an.`,
+      code: `BST Einfügereihenfolge: ${sc.keys.join(', ')}\nLösche Knoten: ${sc.delKey} (Ersatz = Inorder-Nachfolger)`,
+      options: null,
+      placeholder: 'Knotenfolge mit Komma oder Leerzeichen',
+      expected: expectedPre,
+      expectedIndex: null,
+      acceptedFormats: [trace.traversals.preorder.join(' ')],
+      explanation: `${sc.delKey} wird durch seinen Inorder-Nachfolger ${trace.replacementKey} ersetzt. Ergebnis-Preorder: [${expectedPre}] (Inorder bleibt sortiert: [${trace.traversals.inorder.join(', ')}]).`,
+      scriptRef: 'Skript Kap. 9.3 · S. 274–277',
+      points: 4,
+      labPreset: { lab: 'bst', data: { keys: sc.keys, deleteKey: sc.delKey, avl: false } }
+    };
+  }
+
   function generateTreesLinearCategory(rng, forcedSub) {
     if (forcedSub === 'linear') {
       return pick(rng, [genQueueOutputSequence, genRingbufferQuestion, genStackQueueLinkedList])(rng);
@@ -2624,6 +2966,7 @@
         genAvlHeightAndBf,
         genAvlRotationMc,
         genBstLeafCount,
+        genBstDeleteQuestion,
         genTreeTraversalIdentify
       ])(rng);
     }
@@ -2635,6 +2978,7 @@
       genQueueOutputSequence,
       genStackQueueLinkedList,
       genBstLeafCount,
+      genBstDeleteQuestion,
       genTreeTraversalIdentify
     ])(rng);
   }
@@ -2718,7 +3062,7 @@
         acceptedFormats: [distList.join(' ')],
         explanation: `Enddistanzen ab ${startNode}: ${targets.map((id) => `${id}=${distMap[id]}`).join(', ')}.\nGesuchte Folge: ${expectedStr}.`,
         scriptRef: 'Skript Kap. 10.2 · S. 284–294 (Probeklausur G1)',
-        points: 4,
+        points: 5,
         labPreset: { lab: 'graph', data: { algo: 'dijkstra', startNode, graph } }
       };
     }
@@ -2933,7 +3277,7 @@
         code: item.code,
         explanation: item.explanation,
         scriptRef: item.scriptRef,
-        points: 2,
+        points: 3,
         labPreset: null
       },
       item.correct,
@@ -2999,7 +3343,7 @@
         acceptedFormats: [row.join(' '), row.join('')],
         explanation: `In Zeile ${rowIdx} der Adjazenzmatrix steht an Spalte v genau dann eine 1, wenn eine Kante von ${rowIdx} nach v existiert${directed ? '' : ' (ungerichtet: beide Richtungen zählen)'}.\nZeile ${rowIdx}: [${expectedStr}].`,
         scriptRef: 'Skript Kap. 10.1 & 10.3 · S. 278–283, 295–300',
-        points: 2,
+        points: 3,
         labPreset: null
       };
     }
@@ -3023,7 +3367,7 @@
         ? `In einem gerichteten Graphen entspricht jede Kante u -> v genau einem 1-Eintrag A[u][v] → insgesamt |E| = ${onesTotal} Einsen.`
         : `In einem ungerichteten Graphen (ohne Schlingen) ist die Adjazenzmatrix symmetrisch: jede Kante u -- v erzeugt zwei Einträge A[u][v] = A[v][u] = 1 → 2·|E| = ${onesTotal} Einsen.`,
       scriptRef: 'Skript Kap. 10.1 & 10.3 · S. 278–283, 295–300',
-      points: 2,
+      points: 3,
       labPreset: null
     };
   }
@@ -3089,7 +3433,7 @@
         acceptedFormats: [edgeSeq.join(' ')],
         explanation: `Kruskal nimmt genau |V| − 1 = ${accepted.length} kreisfreie Kanten aufsteigend nach Gewicht auf:\n${accepted.map((e, i) => `${i + 1}. ${e.u}-${e.v} (Gewicht ${e.w})`).join('\n')}${rejected.length ? `\nVerworfene Zykluskanten: ${rejected.map((e) => `${e.u}-${e.v}(${e.w})`).join(', ')}.` : ''}`,
         scriptRef: 'Skript Kap. 10.5 · S. 311–316 (Probeklausur G1)',
-        points: 5,
+        points: 6,
         labPreset: { lab: 'graph', data: { algo: 'kruskal', startNode: graph.nodes[0].id, graph } }
       };
     }
@@ -3175,7 +3519,7 @@
         code: item.code,
         explanation: item.explanation,
         scriptRef: item.scriptRef,
-        points: 2,
+        points: 3,
         labPreset: null
       },
       item.correct,
@@ -3835,6 +4179,46 @@
         points: 3,
         labPreset: null
       };
+    },
+
+    // 23. Verständnisfragen S. 11-12: 2D-Array & Pointer Arithmetic
+    function genStdout2DMatrixPtr(rng) {
+      const shift = rng() < 0.4 ? 0 : pick(rng, [1, 2, 3]);
+      const r0 = [1 + shift, 2 + shift, 3 + shift];
+      const r1 = [11 + shift, 12 + shift, 13 + shift];
+      const v = [21 + shift, 22 + shift, 23 + shift];
+      // p = &matrix[0][1] -> r0[1]; *(++p) -> r0[2]; p = vektor + 1 -> *(p--) -> v[1], then *p -> v[0]
+      const out = `${r0[1]} ${r0[2]} ${v[1]} ${v[0]}`;
+      return {
+        id: nextId('code_output', 'matrix_2d_ptr'),
+        categoryId: 'code_output',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.pointers,
+        title: 'stdout-Challenge: 2D-Array & `*(++p)` vs. `*(p--)` (Verständnisfragen)',
+        type: 'text',
+        prompt: 'Welche vier Zahlen (durch Leerzeichen getrennt) gibt das folgende C-Programm aus?',
+        code:
+          `#include <stdio.h>\n\n` +
+          `int main() {\n` +
+          `    int matrix[2][3] = {{${r0.join(', ')}}, {${r1.join(', ')}}};\n` +
+          `    int vektor[3] = {${v.join(', ')}};\n` +
+          `    int *p = &matrix[0][1];\n` +
+          `    printf("%d ", *p);\n` +
+          `    printf("%d ", *(++p));\n` +
+          `    p = vektor + 1;\n` +
+          `    printf("%d ", *(p--));\n` +
+          `    printf("%d", *p);\n` +
+          `}`,
+        options: null,
+        placeholder: 'Vier Zahlen mit Leerzeichen',
+        expected: out,
+        expectedIndex: null,
+        acceptedFormats: [`${r0[1]}, ${r0[2]}, ${v[1]}, ${v[0]}`],
+        explanation: `1. p zeigt auf matrix[0][1] → *p = ${r0[1]}.\n2. *(++p): erst p inkrementieren (&matrix[0][2]), dann dereferenzieren → ${r0[2]}.\n3. p = vektor + 1 (&vektor[1]): *(p--) dereferenziert ERST vektor[1] (${v[1]}) und dekrementiert p danach auf &vektor[0].\n4. *p liefert vektor[0] = ${v[0]}.`,
+        scriptRef: 'Skript Kap. 3.3 & 5.1 (Verständnisfragen S. 11–12)',
+        points: 3,
+        labPreset: null
+      };
     }
   ];
 
@@ -3866,7 +4250,7 @@
           label: 'Lücke 2 (neues Maximum speichern, mit Semikolon)',
           expected: 'best = prod;',
           acceptedFormats: [],
-          points: 1,
+          points: 2,
           type: 'code',
           codeCheck: true,
           placeholder: 'C-Anweisung eingeben'
@@ -3923,9 +4307,40 @@
         expectedIndex: null,
         acceptedFormats: [],
         gaps,
+        freeWrite: {
+          signature: 'long maxProduct(const int arr[], int n, int* zahl1, int* zahl2);',
+          requirements: [
+            'Bestimme für n >= 2 das maximale Produkt zweier verschiedener Feldelemente (i != j) in O(n²).',
+            'Vermeide int-Overflow per (long)-Cast, schreibe beide Faktoren über *zahl1 / *zahl2 und gib best als long zurück.'
+          ],
+          solution:
+            'long maxProduct(const int arr[], int n, int* zahl1, int* zahl2) {\n' +
+            '    long best = (long) arr[0] * arr[1];\n' +
+            '    int best_i = 0, best_j = 1;\n' +
+            '    for (int i = 0; i < n; ++i) {\n' +
+            '        for (int j = i + 1; j < n; ++j) {\n' +
+            '            long prod = (long) arr[i] * arr[j];\n' +
+            '            if (prod > best) {\n' +
+            '                best = prod;\n' +
+            '                best_i = i;\n' +
+            '                best_j = j;\n' +
+            '            }\n' +
+            '        }\n' +
+            '    }\n' +
+            '    *zahl1 = arr[best_i];\n' +
+            '    *zahl2 = arr[best_j];\n' +
+            '    return best;\n' +
+            '}',
+          checklist: [
+            'Initialisierung mit (long)arr[0] * arr[1] (funktioniert auch bei rein negativen Produkten)',
+            'Innere Schleife startet bei j = i + 1 (kein Paar doppelt, kein i == j)',
+            '(long)-Cast bei der Multiplikation gegen int-Overflow',
+            '*zahl1 und *zahl2 dereferenziert und best per return zurückgegeben'
+          ]
+        },
         explanation: 'Lücke 1: `j = i + 1` prüft jedes ungeordnete Paar genau einmal (Laufzeit O(n²)). Lücke 2: `best = prod;` aktualisiert das beste long-Produkt (Cast `(long)` verhindert int-Overflow!). Lücke 3: `*zahl1 = arr[best_i];` schreibt über den Ausgabeparameter. Lücke 4: `return best;`.',
         scriptRef: 'Teil 2 Probeklausur · Kap. 4.2, 5.1 & 6.1',
-        points: 7,
+        points: 8,
         labPreset: null
       };
     },
@@ -4021,6 +4436,41 @@
         expectedIndex: null,
         acceptedFormats: [],
         gaps,
+        freeWrite: {
+          signature: '#include <limits.h>\nlong maxProductOpt(const int arr[], int n, int* zahl1, int* zahl2);',
+          requirements: [
+            'Ermittle in EINEM Durchgang (O(n)) die zwei größten (max1, max2) und zwei kleinsten (min1, min2) Werte.',
+            'Vergleiche (long)max1 * max2 mit (long)min1 * min2 (Negativ-Produkt-Falle!), setze *zahl1/*zahl2 und gib das Produkt zurück.'
+          ],
+          solution:
+            '#include <limits.h>\n\n' +
+            'long maxProductOpt(const int arr[], int n, int* zahl1, int* zahl2) {\n' +
+            '    int max1 = arr[0], max2 = INT_MIN;\n' +
+            '    int min1 = arr[0], min2 = INT_MAX;\n' +
+            '    long prod = 0;\n' +
+            '    for (int i = 1; i < n; ++i) {\n' +
+            '        int x = arr[i];\n' +
+            '        if (x > max1) { max2 = max1; max1 = x; }\n' +
+            '        else if (x > max2) { max2 = x; }\n' +
+            '        if (x < min1) { min2 = min1; min1 = x; }\n' +
+            '        else if (x < min2) { min2 = x; }\n' +
+            '    }\n' +
+            '    if ((long)max1 * max2 > (long)min1 * min2) {\n' +
+            '        *zahl1 = max1; *zahl2 = max2;\n' +
+            '        prod = (long)max1 * max2;\n' +
+            '    } else {\n' +
+            '        *zahl1 = min1; *zahl2 = min2;\n' +
+            '        prod = (long)min1 * min2;\n' +
+            '    }\n' +
+            '    return prod;\n' +
+            '}',
+          checklist: [
+            '#include <limits.h> sowie max1 = arr[0], max2 = INT_MIN, min1 = arr[0], min2 = INT_MAX',
+            'Schleife läuft von i = 1 bis n - 1 (O(n))',
+            'Vor Überschreiben von max1/min1 wird der alte Wert nach max2/min2 gesichert',
+            'Vergleich (long)max1 * max2 > (long)min1 * min2 und return prod;'
+          ]
+        },
         explanation: 'In O(n) genügen die 2 größten (`max1, max2`) und die 2 kleinsten (`min1, min2`, wegen minus × minus = plus!). Wichtig: `max1 = arr[0]` und `i = 1`, vor `max1 = x` erst `max2 = max1;` retten, am Ende `(long)max1 * max2 > (long)min1 * min2` vergleichen und `return prod;`.',
         scriptRef: 'Teil 2 Probeklausur · Kap. 6.1',
         points: 8,
@@ -4102,6 +4552,38 @@
         expectedIndex: null,
         acceptedFormats: [],
         gaps,
+        freeWrite: {
+          signature: '#define N 10\nvoid decrypt(char* pw_en, char* pw_de, char key);\nvoid run(char key); // Codescape API: move(), turnLeft(), turnRight(), read(char*), write(char*)',
+          requirements: [
+            'Schreibe decrypt(pw_en, pw_de, key), die jeden Buchstaben bis \'\\0\' per XOR mit key in pw_de speichert.',
+            'Vergiss das abschließende Nullterminator-Zeichen pw_de[i] = \'\\0\'; nicht und rufe in run() read, decrypt und write mit Puffern der Größe N + 1 auf.'
+          ],
+          solution:
+            '#define N 10\n\n' +
+            'void decrypt(char* pw_en, char* pw_de, char key) {\n' +
+            '    int i = 0;\n' +
+            "    while (pw_en[i] != '\\0') {\n" +
+            '        pw_de[i] = pw_en[i] ^ key;\n' +
+            '        i++;\n' +
+            '    }\n' +
+            "    pw_de[i] = '\\0';\n" +
+            '}\n\n' +
+            'void run(char key) {\n' +
+            '    char pw_encrypt[N + 1], pw_decrypt[N + 1];\n' +
+            '    move(); turnLeft();\n' +
+            '    read(pw_encrypt);\n' +
+            '    decrypt(pw_encrypt, pw_decrypt, key);\n' +
+            '    turnRight(); move(); move(); turnLeft();\n' +
+            '    write(pw_decrypt);\n' +
+            '    turnRight(); move();\n' +
+            '}',
+          checklist: [
+            'Puffergröße N + 1 für maximal N Zeichen + Nullterminator',
+            'Abbruchbedingung while (pw_en[i] != \'\\0\')',
+            'XOR-Verknüpfung pw_de[i] = pw_en[i] ^ key;',
+            'Nullterminator pw_de[i] = \'\\0\'; nach der Schleife explizit gesetzt'
+          ]
+        },
         explanation: "Klausurfalle: Da `pw_de` ein separater uninitialisierter Zielpuffer ist, muss nach der Schleife zwingend `pw_de[i] = '\\0';` gesetzt werden! Ohne Nullterminator liest `write(pw_decrypt)` Speicher-Müll hinter dem Passwort.",
         scriptRef: 'Teil 2 Probeklausur (Codescape) · Kap. 3.4 & 5.1',
         points: 7,
@@ -4181,6 +4663,33 @@
         expectedIndex: null,
         acceptedFormats: [],
         gaps,
+        freeWrite: {
+          signature: 'struct queue { char* step; struct queue* next; };\nchar* get(struct queue**);\nint IsEmpty(struct queue*);\nvoid run(struct queue* path); // Befehle: \'M\'=move(), \'L\'=turnLeft(), \'R\'=turnRight()',
+          requirements: [
+            'Entnimm alle Elemente aus path mit get(&path) solange die Queue nicht leer ist.',
+            'Dereferenziere den zurückgegebenen char*-Zeiger (*c) im switch und führe move(), turnLeft() oder turnRight() aus.'
+          ],
+          solution:
+            'void run(struct queue* path) {\n' +
+            '    move(); turnRight();\n' +
+            '    while (path) {\n' +
+            '        char* c = get(&path);\n' +
+            '        switch (*c) {\n' +
+            "            case 'M': move(); break;\n" +
+            "            case 'L': turnLeft(); break;\n" +
+            "            case 'R': turnRight(); break;\n" +
+            '            default: break;\n' +
+            '        }\n' +
+            '    }\n' +
+            '    move(); turnLeft(); move();\n' +
+            '}',
+          checklist: [
+            'Schleifenbedingung prüft auf nicht-leere Queue (while (path) oder while (!IsEmpty(path)))',
+            'Doppelzeiger korrekt übergeben: get(&path)',
+            'Zeiger c im switch dereferenziert: switch (*c)',
+            'Alle 3 Bewegungsbefehle \'M\'/\'L\'/\'R\' mit break abgeschlossen'
+          ]
+        },
         explanation: 'Weil `get` den Kopfzeiger `path` selbst weitersetzen muss, erwartet es `struct queue**` → Aufruf zwingend `get(&path)`! `c` ist ein `char*`, daher `switch (*c)`. Zusatzwissen: Bei verketteter Queue mit Kopf- und Endzeiger laufen sowohl `put` als auch `get` in O(1).',
         scriptRef: 'Teil 2 Probeklausur (Codescape) · Kap. 5.2 & 8.3',
         points: 8,
@@ -4205,6 +4714,18 @@
         expected: '*a = *b;',
         expectedIndex: null,
         acceptedFormats: [],
+        freeWrite: {
+          signature: 'void swap(int *a, int *b);',
+          requirements: [
+            'Vertausche die beiden int-Werte an den Adressen a und b über Zeiger-Dereferenzierung.'
+          ],
+          solution: 'void swap(int *a, int *b) {\n    int tmp = *a;\n    *a = *b;\n    *b = tmp;\n}',
+          checklist: [
+            'Hilfsvariable tmp speichert *a (nicht die Adresse a)',
+            '*a = *b; überschreibt Zielwert an Adresse a',
+            '*b = tmp; schreibt gesicherten Wert an Adresse b'
+          ]
+        },
         explanation: 'Nach dem Sichern von *a in tmp muss der Wert an Adresse b an Adresse a kopiert werden: *a = *b;. Ohne * würden nur lokale Zeigerkopien vertauscht.',
         scriptRef: 'Skript Kap. 4.2 · S. 112–114 (KGÜ 4.P.a)',
         points: 7,
@@ -4257,6 +4778,26 @@
         expectedIndex: null,
         acceptedFormats: [],
         gaps,
+        freeWrite: {
+          signature: '#include <stdlib.h>\nint process(size_t n);',
+          requirements: [
+            'Reserviere dynamisch Speicher für n int-Elemente auf dem Heap, prüfe auf NULL (Rückgabe -1), setze arr[0] = 42 und gib den Speicher sauber frei.'
+          ],
+          solution:
+            '#include <stdlib.h>\n\n' +
+            'int process(size_t n) {\n' +
+            '    int *arr = malloc(n * sizeof(int));\n' +
+            '    if (arr == NULL) return -1;\n' +
+            '    arr[0] = 42;\n' +
+            '    free(arr);\n' +
+            '    return 0;\n' +
+            '}',
+          checklist: [
+            'Byte-Größe mit n * sizeof(int) berechnet',
+            'NULL-Prüfung direkt nach malloc vor dem ersten Zugriff',
+            'Speicher mit free(arr); vor return 0; freigegeben'
+          ]
+        },
         explanation: 'malloc erwartet die Byte-Anzahl `n * sizeof(int)`. Nach der NULL-Prüfung und Nutzung muss der Heap-Speicher zwingend per `free(arr);` freigegeben werden (sonst Memory Leak).',
         scriptRef: 'Skript Kap. 3.3 · S. 66–69 (KGÜ 10.P.b)',
         points: 7,
@@ -4314,6 +4855,29 @@
           expectedIndex: null,
           acceptedFormats: [],
           gaps,
+          freeWrite: {
+            signature: 'struct Node { int data; struct Node *next; };\nstruct List { struct Node *first; struct Node *last; };\nvoid appendLast(struct List *l, struct Node *neu);',
+            requirements: [
+              'Hänge den Knoten neu in O(1) ans Ende der verketteten Liste l an.',
+              'Berücksichtige sowohl den Fall einer leeren Liste (l->first == NULL) als auch einer nicht-leeren Liste.'
+            ],
+            solution:
+              'void appendLast(struct List *l, struct Node *neu) {\n' +
+              '    neu->next = NULL;\n' +
+              '    if (l->first == NULL) {\n' +
+              '        l->first = neu;\n' +
+              '        l->last = neu;\n' +
+              '    } else {\n' +
+              '        l->last->next = neu;\n' +
+              '        l->last = neu;\n' +
+              '    }\n' +
+              '}',
+            checklist: [
+              'neu->next = NULL; gesetzt',
+              'Sonderfall leere Liste (l->first == NULL) setzt first und last auf neu',
+              'Im else-Fall zuerst l->last->next = neu; und erst danach l->last = neu;'
+            ]
+          },
           explanation: 'Dank direktem Endzeiger `l->last` läuft `appendLast` in O(1): Zuerst hängt man `neu` an den bisherigen letzten Knoten (`l->last->next = neu;`), danach aktualisiert man `l->last = neu;`.',
           scriptRef: 'Skript Kap. 8.1 · S. 232–241 (KGÜ 7.P.b)',
           points: 7,
@@ -4336,6 +4900,21 @@
         expected: 'neu->next = *head;',
         expectedIndex: null,
         acceptedFormats: ['(*neu).next = *head;'],
+        freeWrite: {
+          signature: 'struct Node { int data; struct Node *next; };\nvoid push_front(struct Node **head, struct Node *neu);',
+          requirements: [
+            'Füge den Knoten neu in O(1) an den Anfang der einfach verketteten Liste (*head) ein, ohne die Restliste zu verlieren.'
+          ],
+          solution:
+            'void push_front(struct Node **head, struct Node *neu) {\n' +
+            '    neu->next = *head;\n' +
+            '    *head = neu;\n' +
+            '}',
+          checklist: [
+            'Reihenfolge: ZUERST neu->next = *head;',
+            'DANACH *head = neu; über den Doppelzeiger umgebogen'
+          ]
+        },
         explanation: 'Zuerst muss neu->next auf den bisherigen Listenanfang *head zeigen; erst danach darf *head = neu; umgebogen werden. In umgekehrter Reihenfolge entstünde ein Memory Leak bzw. Selbstzyklus.',
         scriptRef: 'Skript Kap. 8.1 · S. 232–238',
         points: 7,
@@ -4369,6 +4948,17 @@
             'return (val & (1u << bit)) != 0;'
           ],
           explanation: '(val >> bit) schiebt das gesuchte Bit an Position 0; & 1 blendet alle übrigen Bits aus und liefert exakt 0 oder 1.',
+          freeWrite: {
+            signature: 'unsigned int bit_check(unsigned char val, int bit);',
+            requirements: [
+              'Gib exakt 1 zurück, wenn Bit bit (0-basiert) in val gesetzt ist, sonst 0.'
+            ],
+            solution: 'unsigned int bit_check(unsigned char val, int bit) {\n    return (val >> bit) & 1u;\n}',
+            checklist: [
+              'Bit per Rechtsshift (val >> bit) an Position 0 geschoben (oder Maske (1u << bit) != 0)',
+              'Rückgabewert ist exakt 0 oder 1 (nicht 2^bit!)'
+            ]
+          },
           scriptRef: 'Skript Kap. 3.4 · S. 74–80 (KGÜ 5.N.d)',
           points: 7,
           labPreset: null
@@ -4395,6 +4985,17 @@
           'val = val & ~(1 << bit);'
         ],
         explanation: 'Die invertierte Maske ~(1u << bit) trägt an Position bit eine 0 und überall sonst eine 1. Bitweises UND löscht genau dieses Bit.',
+        freeWrite: {
+          signature: 'unsigned char bit_clear(unsigned char val, int bit);',
+          requirements: [
+            'Lösche gezielt Bit bit (0-basiert) in val und gib das modifizierte Byte zurück.'
+          ],
+          solution: 'unsigned char bit_clear(unsigned char val, int bit) {\n    val &= ~(1u << bit);\n    return val;\n}',
+          checklist: [
+            'Invertierte Maske ~(1u << bit) verwendet',
+            'Bitweises UND (&=) statt ODER genutzt und Ergebnis zurückgegeben'
+          ]
+        },
         scriptRef: 'Skript Kap. 3.4 · S. 74–80 (KGÜ 5.N.d)',
         points: 7,
         labPreset: null
@@ -4463,6 +5064,24 @@
           expectedIndex: null,
           acceptedFormats: [],
           gaps,
+          freeWrite: {
+            signature: 'int sum = 0, count = 0, limit = 10;\n// std::for_each über std::vector<int> v mit Lambda',
+            requirements: [
+              'Schreibe den std::for_each-Aufruf mit C++-Lambda, das limit per Wert sowie sum und count per Referenz erfasst und alle x > limit summiert und zählt.'
+            ],
+            solution:
+              'std::for_each(v.begin(), v.end(), [limit, &sum, &count](int x) {\n' +
+              '    if (x > limit) {\n' +
+              '        sum += x;\n' +
+              '        count++;\n' +
+              '    }\n' +
+              '});',
+            checklist: [
+              'sum und count per Referenz (&sum, &count oder [&]) gecaptured',
+              'Bedingung x > limit geprüft',
+              'sum += x; und count++; im Rumpf aktualisiert'
+            ]
+          },
           explanation: 'Damit das Lambda `sum` und `count` von außen verändern darf, müssen beide per Referenz (`&sum`, `&count` oder `[&]`) erfasst werden; `limit` wird nur gelesen (Wert-Capture).',
           scriptRef: 'Skript Kap. 4.5 · S. 118–119 (KGÜ 5.N.b)',
           points: 7,
@@ -4527,6 +5146,32 @@
         expectedIndex: null,
         acceptedFormats: [],
         gaps,
+        freeWrite: {
+          signature: 'class Shape { /* abstrakte Basisklasse */ };\nclass Circle : public Shape { double r; ... };',
+          requirements: [
+            'Definiere Shape mit virtuellem Destruktor und rein virtueller Methode area() const = 0.',
+            'Überschreibe area() in Circle mit override und erzeuge einen std::unique_ptr<Shape> via std::make_unique<Circle>(r).'
+          ],
+          solution:
+            'class Shape {\n' +
+            'public:\n' +
+            '    virtual ~Shape() = default;\n' +
+            '    virtual double area() const = 0;\n' +
+            '};\n\n' +
+            'class Circle : public Shape {\n' +
+            '    double r;\n' +
+            'public:\n' +
+            '    Circle(double rad) : r(rad) {}\n' +
+            '    double area() const override { return 3.14159 * r * r; }\n' +
+            '};\n\n' +
+            'std::unique_ptr<Shape> s = std::make_unique<Circle>(r);',
+          checklist: [
+            'Rein virtuelle Methode mit virtual ... = 0; in Shape',
+            'Virtueller Destruktor in der Basisklasse',
+            'override in Circle::area() const',
+            'Smart Pointer per std::make_unique<Circle>(r) erzeugt'
+          ]
+        },
         explanation: 'Eine rein virtuelle Methode (`= 0`) macht `Shape` abstrakt. `override` prüft zur Compile-Zeit die Signatur. `std::make_unique<Circle>(r)` erzeugt den Smart Pointer sicher ohne rohes `new`.',
         scriptRef: 'Skript Kap. 3.3 & 5.4 · S. 70–73, 146–152',
         points: 7,
@@ -4596,8 +5241,381 @@
         expectedIndex: null,
         acceptedFormats: [],
         gaps,
+        gaps,
+        freeWrite: {
+          signature: 'struct Node { struct Node *pSibling; struct Node *pFirstSon; };\nvoid Push(Node *n); Node* Pop();\nint TreeTraverse(Node *cur, Node *target);',
+          requirements: [
+            'Implementiere TreeTraverse iterativ mit explizitem Stack (Push/Pop): suche target ab cur und gib 1 (gefunden) bzw. 0 (nicht gefunden) zurück.'
+          ],
+          solution:
+            'int TreeTraverse(Node *cur, Node *target) {\n' +
+            '    while (cur != target) {\n' +
+            '        if (cur->pSibling) Push(cur->pSibling);\n' +
+            '        if (cur->pFirstSon) cur = cur->pFirstSon;\n' +
+            '        else if ((cur = Pop()) != NULL) continue;\n' +
+            '        else return 0;\n' +
+            '    }\n' +
+            '    return 1;\n' +
+            '}',
+          checklist: [
+            'Geschwisterknoten cur->pSibling vor dem Abstieg per Push() gesichert',
+            'Abstieg zum ersten Kind über cur = cur->pFirstSon;',
+            'Sackgasse holt nächsten Knoten per cur = Pop() und gibt 0 zurück, wenn Stack leer ist'
+          ]
+        },
         explanation: 'Um Rekursion iterativ nachzubauen, legt man offene Alternativen (`cur->pSibling`) auf den Stack (`Push`), steigt zuerst nach `cur->pFirstSon` ab und holt in Sackgassen den letzten gesicherten Knoten per `cur = Pop()` zurück.',
         scriptRef: 'Skript Kap. 8.2 & 11.1 · S. 242–250, 317–323 (KGÜ 11.P.a)',
+        points: 7,
+        labPreset: null
+      };
+    },
+
+    // 11. Linked List: Delete Node (with prev & free) OR insertBefore (KGÜ 7/8)
+    function genCCodeListDeleteOrInsertBefore(rng) {
+      if (rng() < 0.5) {
+        const gaps = [
+          {
+            label: 'Lücke 1 (Vorgänger an Nachfolger umhängen, mit Semikolon)',
+            expected: 'prev->next = cur->next;',
+            acceptedFormats: [],
+            points: 3,
+            type: 'code',
+            codeCheck: true,
+            placeholder: 'Zeiger umhängen'
+          },
+          {
+            label: 'Lücke 2 (Endzeiger aktualisieren falls cur das letzte Element war, mit Semikolon)',
+            expected: 'l->last = prev;',
+            acceptedFormats: [],
+            points: 2,
+            type: 'code',
+            codeCheck: true,
+            placeholder: 'Endzeiger anpassen'
+          },
+          {
+            label: 'Lücke 3 (Speicher des gelöschten Knotens freigeben, mit Semikolon)',
+            expected: 'free(cur);',
+            acceptedFormats: [],
+            points: 2,
+            type: 'code',
+            codeCheck: true,
+            placeholder: 'free-Aufruf eingeben'
+          }
+        ];
+        return {
+          id: nextId('c_coding', 'list_del_ins'),
+          categoryId: 'c_coding',
+          moduleId: 'm2',
+          topicId: TOPIC_MAP.lists_stacks,
+          title: 'Teil 2 (C-Lückencode): Verkettete Liste — Knoten löschen & `free` (KGÜ 7/8)',
+          type: 'code',
+          codeCheck: true,
+          prompt: 'Ergänze die 3 Lücken beim Löschen eines inneren bzw. letzten Knotens `cur` (mit bekanntem Vorgänger `prev != NULL`) in einer einfach verketteten Liste, sodass kein Memory Leak und kein Dangling Pointer entsteht.',
+          code:
+            'struct Node { int key; struct Node *next; };\n' +
+            'struct List { struct Node *first; struct Node *last; };\n\n' +
+            'void deleteAfter(struct List *l, struct Node *prev, struct Node *cur) {\n' +
+            '    if (!l || !prev || !cur) return;\n' +
+            '    /* LÜCKE 1 */\n' +
+            '    if (cur == l->last) {\n' +
+            '        /* LÜCKE 2 */\n' +
+            '    }\n' +
+            '    /* LÜCKE 3 */\n' +
+            '}',
+          options: null,
+          placeholder: 'C-Ausdruck / Codezeile eingeben',
+          expected: gaps.map((g) => g.expected).join(' | '),
+          expectedIndex: null,
+          acceptedFormats: [],
+          gaps,
+          freeWrite: {
+            signature: 'struct Node { int key; struct Node *next; };\nstruct List { struct Node *first; struct Node *last; };\nvoid deleteAfter(struct List *l, struct Node *prev, struct Node *cur);',
+            requirements: [
+              'Entferne Knoten cur (mit Vorgänger prev != NULL) aus der Liste l.',
+              'Hänge prev->next korrekt um, aktualisiere l->last falls cur das letzte Element war, und gib cur mit free(cur) frei.'
+            ],
+            solution:
+              'void deleteAfter(struct List *l, struct Node *prev, struct Node *cur) {\n' +
+              '    if (!l || !prev || !cur) return;\n' +
+              '    prev->next = cur->next;\n' +
+              '    if (cur == l->last) {\n' +
+              '        l->last = prev;\n' +
+              '    }\n' +
+              '    free(cur);\n' +
+              '}',
+            checklist: [
+              'NULL-Schutz für l, prev und cur',
+              'prev->next = cur->next; VOR free(cur); (sonst Use-after-Free!)',
+              'Randfall cur == l->last aktualisiert l->last = prev;',
+              'free(cur); verhindert Memory Leak'
+            ]
+          },
+          explanation: 'Reihenfolge ist entscheidend: Zuerst `prev->next = cur->next;` umhängen, dann den Randfall `cur == l->last` mit `l->last = prev;` behandeln und ERST ZULETZT `free(cur);` aufrufen (sonst Use-after-Free!).',
+          scriptRef: 'Skript Kap. 8.1 · S. 232–241 (KGÜ 7.P.b / 8)',
+          points: 7,
+          labPreset: null
+        };
+      }
+
+      const gaps = [
+        {
+          label: 'Lücke 1 (neuen Knoten vor cur verketten, mit Semikolon)',
+          expected: 'neu->next = cur;',
+          acceptedFormats: [],
+          points: 3,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'Nachfolger von neu setzen'
+        },
+        {
+          label: 'Lücke 2 (Vorgänger auf neu zeigen lassen, mit Semikolon)',
+          expected: 'prev->next = neu;',
+          acceptedFormats: [],
+          points: 2,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'Vorgänger umhängen'
+        },
+        {
+          label: 'Lücke 3 (Laufzeiger prev und cur weitersetzen, mit Semikolon)',
+          expected: 'prev = cur; cur = cur->next;',
+          acceptedFormats: [],
+          points: 2,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'Zeiger weitersetzen'
+        }
+      ];
+      return {
+        id: nextId('c_coding', 'list_del_ins'),
+        categoryId: 'c_coding',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.lists_stacks,
+        title: 'Teil 2 (C-Lückencode): Verkettete Liste `insertBefore` (KGÜ 7.P.b)',
+        type: 'code',
+        codeCheck: true,
+        prompt: 'Ergänze die 3 Lücken in `insertBefore` (einfach verkettete Liste), um Knoten `neu` vor dem Knoten mit Schlüssel `targetKey` einzufügen.',
+        code:
+          'void insertBefore(struct List *l, int targetKey, struct Node *neu) {\n' +
+          '    struct Node *prev = NULL, *cur = l->first;\n' +
+          '    while (cur != NULL && cur->key != targetKey) {\n' +
+          '        /* LÜCKE 3 */\n' +
+          '    }\n' +
+          '    if (cur == NULL) return;\n' +
+          '    /* LÜCKE 1 */\n' +
+          '    if (prev == NULL) l->first = neu;\n' +
+          '    else /* LÜCKE 2 */\n' +
+          '}',
+        options: null,
+        placeholder: 'C-Ausdruck / Codezeile eingeben',
+        expected: gaps.map((g) => g.expected).join(' | '),
+        expectedIndex: null,
+        acceptedFormats: [],
+        gaps,
+        freeWrite: {
+          signature: 'struct Node { int key; struct Node *next; };\nstruct List { struct Node *first; struct Node *last; };\nvoid insertBefore(struct List *l, int targetKey, struct Node *neu);',
+          requirements: [
+            'Suche targetKey mit zwei Laufzeigern prev und cur in O(n).',
+            'Füge neu vor cur ein (inkl. Sonderfall prev == NULL am Listenanfang).'
+          ],
+          solution:
+            'void insertBefore(struct List *l, int targetKey, struct Node *neu) {\n' +
+            '    struct Node *prev = NULL, *cur = l->first;\n' +
+            '    while (cur != NULL && cur->key != targetKey) {\n' +
+            '        prev = cur;\n' +
+            '        cur = cur->next;\n' +
+            '    }\n' +
+            '    if (cur == NULL) return;\n' +
+            '    neu->next = cur;\n' +
+            '    if (prev == NULL) l->first = neu;\n' +
+            '    else prev->next = neu;\n' +
+            '}',
+          checklist: [
+            'Schleife prüft cur != NULL VOR cur->key != targetKey (Short-Circuit!)',
+            'prev = cur; cur = cur->next; in richtiger Reihenfolge',
+            'neu->next = cur; gesetzt und Sonderfall prev == NULL behandelt'
+          ]
+        },
+        explanation: 'Da eine einfach verkettete Liste keine Rückwärtszeiger hat, führt man `prev` mit (`prev = cur; cur = cur->next;`). Beim Einfügen zeigt `neu->next = cur;` und anschließend `prev->next = neu;` (bzw. `l->first = neu;` am Kopf).',
+        scriptRef: 'Skript Kap. 8.1 · S. 232–241 (KGÜ 7.P.b)',
+        points: 7,
+        labPreset: null
+      };
+    },
+
+    // 12. File I/O (fopen/fgets/fclose) OR qsort Comparator (GÜ 12 / trap_20)
+    function genCCodeFileIoOrQsort(rng) {
+      if (rng() < 0.5) {
+        const gaps = [
+          {
+            label: 'Lücke 1 (Datei im Lesemodus öffnen, ohne Semikolon)',
+            expected: 'fopen(path, "r")',
+            acceptedFormats: [],
+            points: 2,
+            type: 'code',
+            codeCheck: true,
+            placeholder: 'fopen-Aufruf eingeben'
+          },
+          {
+            label: 'Lücke 2 (while-Bedingung mit fgets bis EOF, ohne äußere Klammern)',
+            expected: 'fgets(buf, sizeof(buf), fp) != NULL',
+            acceptedFormats: [
+              'fgets(buf, 128, fp) != NULL',
+              'fgets(buf, sizeof(buf), fp)',
+              'fgets(buf, 128, fp)',
+              'NULL != fgets(buf, sizeof(buf), fp)'
+            ],
+            points: 3,
+            type: 'code',
+            codeCheck: true,
+            placeholder: 'fgets-Bedingung eingeben'
+          },
+          {
+            label: 'Lücke 3 (Datei sauber schließen, mit Semikolon)',
+            expected: 'fclose(fp);',
+            acceptedFormats: [],
+            points: 2,
+            type: 'code',
+            codeCheck: true,
+            placeholder: 'fclose-Aufruf eingeben'
+          }
+        ];
+        return {
+          id: nextId('c_coding', 'fileio_qsort'),
+          categoryId: 'c_coding',
+          moduleId: 'm2',
+          topicId: TOPIC_MAP.pointers,
+          title: 'Teil 2 (C-Lückencode): Datei-I/O (`fopen`, `fgets`, `fclose` · GÜ 12)',
+          type: 'code',
+          codeCheck: true,
+          prompt: 'Ergänze die 3 Lücken in `count_lines`, um eine Textdatei sicher zum Lesen zu öffnen, zeilenweise bis Dateiende einzulesen und wieder zu schließen.',
+          code:
+            '#include <stdio.h>\n\n' +
+            'int count_lines(const char *path) {\n' +
+            '    FILE *fp = /* LÜCKE 1 */;\n' +
+            '    if (fp == NULL) return -1;\n' +
+            '    char buf[128];\n' +
+            '    int lines = 0;\n' +
+            '    while (/* LÜCKE 2 */) {\n' +
+            '        lines++;\n' +
+            '    }\n' +
+            '    /* LÜCKE 3 */\n' +
+            '    return lines;\n' +
+            '}',
+          options: null,
+          placeholder: 'C-Ausdruck / Codezeile eingeben',
+          expected: gaps.map((g) => g.expected).join(' | '),
+          expectedIndex: null,
+          acceptedFormats: [],
+          gaps,
+          freeWrite: {
+            signature: '#include <stdio.h>\nint count_lines(const char *path);',
+            requirements: [
+              'Öffne path im Lesemodus "r" und gib bei Fehler (fp == NULL) -1 zurück.',
+              'Lies die Datei zeilenweise mit fgets(buf, sizeof(buf), fp), zähle die Zeilen und schließe die Datei mit fclose(fp).'
+            ],
+            solution:
+              '#include <stdio.h>\n\n' +
+              'int count_lines(const char *path) {\n' +
+              '    FILE *fp = fopen(path, "r");\n' +
+              '    if (fp == NULL) return -1;\n' +
+              '    char buf[128];\n' +
+              '    int lines = 0;\n' +
+              '    while (fgets(buf, sizeof(buf), fp) != NULL) {\n' +
+              '        lines++;\n' +
+              '    }\n' +
+              '    fclose(fp);\n' +
+              '    return lines;\n' +
+              '}',
+            checklist: [
+              'FILE *fp = fopen(path, "r"); mit Modus "r"',
+              'NULL-Prüfung direkt nach fopen vor dem Lesen',
+              'fgets(buf, sizeof(buf), fp) != NULL als Schleifenbedingung',
+              'fclose(fp); vor return lines;'
+            ]
+          },
+          explanation: 'Datei-I/O-Grundmuster (GÜ 12 / trap_20): `fopen(path, "r")` → `NULL`-Prüfung → `while (fgets(buf, sizeof(buf), fp) != NULL)` → `fclose(fp);`.',
+          scriptRef: 'Globalübung 12 · Standardbibliothek <stdio.h>',
+          points: 7,
+          labPreset: null
+        };
+      }
+
+      const gaps = [
+        {
+          label: 'Lücke 1 (generische Parameterliste für qsort, ohne Klammern)',
+          expected: 'const void *a, const void *b',
+          acceptedFormats: ['const void* a, const void* b'],
+          points: 2,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'Parameterliste eingeben'
+        },
+        {
+          label: 'Lücke 2 (ersten int-Wert per Cast dereferenzieren, ohne Semikolon)',
+          expected: '*(const int*)a',
+          acceptedFormats: ['*(int*)a', '*((const int*)a)', '*((int*)a)'],
+          points: 3,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'Cast & Dereferenzierung'
+        },
+        {
+          label: 'Lücke 3 (überlaufsichere Rückgabe <0, 0, >0 für aufsteigend, mit Semikolon)',
+          expected: 'return (x > y) - (x < y);',
+          acceptedFormats: [
+            'return (x < y) ? -1 : (x > y) ? 1 : 0;',
+            'return (x < y) ? -1 : ((x > y) ? 1 : 0);',
+            'return (x > y) ? 1 : (x < y) ? -1 : 0;'
+          ],
+          points: 2,
+          type: 'code',
+          codeCheck: true,
+          placeholder: 'return-Anweisung eingeben'
+        }
+      ];
+      return {
+        id: nextId('c_coding', 'fileio_qsort'),
+        categoryId: 'c_coding',
+        moduleId: 'm2',
+        topicId: TOPIC_MAP.pointers,
+        title: 'Teil 2 (C-Lückencode): `qsort`-Comparator ohne Overflow (GÜ 12)',
+        type: 'code',
+        codeCheck: true,
+        prompt: 'Ergänze die 3 Lücken im `qsort`-Comparator zum aufsteigenden Sortieren eines `int`-Arrays (achte auf `const void*` und vermeide den Überlauf von `x - y`!).',
+        code:
+          '#include <stdlib.h>\n\n' +
+          'int cmp_int(/* LÜCKE 1 */) {\n' +
+          '    int x = /* LÜCKE 2 */;\n' +
+          '    int y = *(const int*)b;\n' +
+          '    /* LÜCKE 3 */\n' +
+          '}',
+        options: null,
+        placeholder: 'C-Ausdruck / Codezeile eingeben',
+        expected: gaps.map((g) => g.expected).join(' | '),
+        expectedIndex: null,
+        acceptedFormats: [],
+        gaps,
+        freeWrite: {
+          signature: '#include <stdlib.h>\nint cmp_int(const void *a, const void *b);',
+          requirements: [
+            'Schreibe einen qsort-Comparator für aufsteigendes Sortieren von int-Werten.',
+            'Caste die const void*-Zeiger korrekt auf const int* und gib <0, 0 oder >0 ohne int-Overflow (kein x - y!) zurück.'
+          ],
+          solution:
+            'int cmp_int(const void *a, const void *b) {\n' +
+            '    int x = *(const int*)a;\n' +
+            '    int y = *(const int*)b;\n' +
+            '    return (x > y) - (x < y);\n' +
+            '}',
+          checklist: [
+            'Exakte Signatur int cmp_int(const void *a, const void *b)',
+            'Korrekter Cast & Dereferenzierung *(const int*)a und *(const int*)b',
+            'Überlaufsicherer Vergleich (x > y) - (x < y) bzw. if/ternary statt x - y'
+          ]
+        },
+        explanation: '`qsort` verlangt exakt `int cmp(const void *a, const void *b)`. Innen wird auf `const int*` gecastet und dereferenziert. `(x > y) - (x < y)` (oder `if/ternary`) liefert sicher -1, 0 oder +1 ohne Integer-Overflow bei z. B. `INT_MAX - (-1)`.',
+        scriptRef: 'Globalübung 12 · Standardbibliothek <stdlib.h> (qsort)',
         points: 7,
         labPreset: null
       };
@@ -4669,8 +5687,8 @@
       exam.push(buildUniqueForCategory('bits_control', seenPrompts, r, 'chain'));
       exam.push(buildUniqueForCategory('bits_control', seenPrompts, r, 'shift_macro'));
 
-      // m2 Teil 1 (2): 1 classic C trap (Nested Loop / Pointer Loop / Macro) + 1 WS 26/27 C++ trap
-      const cClassicPool = [5, 6, 7, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 21];
+      // m2 Teil 1 (2): 1 classic C trap (Nested Loop / Pointer Loop / 2D Matrix / Macro) + 1 WS 26/27 C++ trap
+      const cClassicPool = [5, 6, 7, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 21, 22];
       const cppPool = [0, 1, 2, 3, 4, 8, 14, 20];
       exam.push(buildUniqueForCategory('code_output', seenPrompts, r, pick(r, cClassicPool)));
       exam.push(buildUniqueForCategory('code_output', seenPrompts, r, pick(r, cppPool)));
@@ -4682,18 +5700,33 @@
       exam.push(buildUniqueForCategory('complexity', seenPrompts, r, 'loop'));
       exam.push(buildUniqueForCategory('complexity', seenPrompts, r, 'theory'));
 
-      // m4 (5): 1 linear (Queue/Ringpuffer) + 1 tree (BST/AVL) + 1 light graph (DFS/BFS/AdjMatrix) + 1 Dijkstra + 1 Kruskal
+      // m4 (5): 1 linear (Queue/Ringpuffer) + 1 tree (BST/AVL/Delete) + 1 light graph (DFS/BFS/AdjMatrix) + 1 Dijkstra + 1 Kruskal
       exam.push(buildUniqueForCategory('trees_linear', seenPrompts, r, 'linear'));
       exam.push(buildUniqueForCategory('trees_linear', seenPrompts, r, 'tree'));
       exam.push(buildUniqueForCategory('graphs_design', seenPrompts, r, 'light'));
       exam.push(buildUniqueForCategory('graphs_design', seenPrompts, r, 'dijkstra'));
       exam.push(buildUniqueForCategory('graphs_design', seenPrompts, r, 'kruskal'));
 
-      // Teil 2 (4): 1x maxProduct/Opt + 1x Codescape XOR + 1x Codescape Queue + 1x C++/List/Malloc/TreeStack
+      // Teil 2 (4): 1x maxProduct/Opt (8 P.) + 1x Codescape XOR (7 P.) + 1x Codescape Queue (8 P.) + 1x List/FileIO/qsort/C++ (7 P.) = 30 P.
       exam.push(buildUniqueForCategory('c_coding', seenPrompts, r, pick(r, [0, 1])));
       exam.push(buildUniqueForCategory('c_coding', seenPrompts, r, 2));
       exam.push(buildUniqueForCategory('c_coding', seenPrompts, r, 3));
-      exam.push(buildUniqueForCategory('c_coding', seenPrompts, r, pick(r, [4, 5, 6, 7, 8, 9])));
+      exam.push(buildUniqueForCategory('c_coding', seenPrompts, r, pick(r, [4, 5, 6, 7, 8, 9, 10, 11])));
+
+      // Fine-tune Teil-1 point total cleanly into [86, 94] (target ~90 P. = ~60 P. Teil 1 + 30 P. Teil 2)
+      let totalPts = exam.reduce((s, q) => s + (Number(q.points) || 0), 0);
+      for (let i = 0; i < 16 && totalPts < 88; i++) {
+        if (exam[i].points < 5 && !Array.isArray(exam[i].gaps)) {
+          exam[i].points += 1;
+          totalPts += 1;
+        }
+      }
+      for (let i = 15; i >= 0 && totalPts > 92; i--) {
+        if (exam[i].points > 2 && !Array.isArray(exam[i].gaps)) {
+          exam[i].points -= 1;
+          totalPts -= 1;
+        }
+      }
 
       return exam;
     }

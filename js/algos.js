@@ -877,6 +877,150 @@
     };
   }
 
+  const BST_DELETE_CODE = [
+    'Node* remove(Node* n, Key k) {',
+    '    if (!n) return nullptr; // Nicht gefunden',
+    '    if (k < n->key)      { n->left  = remove(n->left, k);  return n; }',
+    '    else if (k > n->key) { n->right = remove(n->right, k); return n; }',
+    '    // Knoten n gefunden -> 3 Löschfälle (Kap. 9.3):',
+    '    if (!n->left && !n->right) { delete n; return nullptr; }     // Fall 1: Blatt',
+    '    if (!n->left || !n->right) { Node* c = n->left ? n->left : n->right; delete n; return c; } // Fall 2: 1 Kind',
+    '    // Fall 3: 2 Kinder -> Inorder-Nachfolger (Min. im rechten Teilbaum)',
+    '    Node* succ = n->right;',
+    '    while (succ->left) succ = succ->left;',
+    '    n->key = succ->key;',
+    '    n->right = remove(n->right, succ->key);',
+    '    return n;',
+    '}'
+  ];
+
+  function bstDeleteTrace(keys, deleteKey) {
+    const inputKeys = Array.isArray(keys) ? keys.slice() : [];
+    let rootNode = null;
+    for (const k of inputKeys) {
+      const res = bstInsertRaw(rootNode, k);
+      rootNode = res.node;
+    }
+    recomputeAll(rootNode);
+
+    const steps = [];
+    function pushStep(highlightKey, line, message) {
+      recomputeAll(rootNode);
+      const cloned = cloneTree(rootNode);
+      steps.push({
+        tree: cloned,
+        highlightKey: highlightKey !== undefined ? highlightKey : null,
+        rotation: null,
+        unbalancedKeys: findUnbalancedKeys(cloned),
+        traversals: getTraversals(cloned),
+        line,
+        message
+      });
+    }
+
+    pushStep(
+      rootNode ? rootNode.key : null,
+      1,
+      `Ausgangs-BST aufgebaut (${inputKeys.length} Schlüssel). Suche zu löschenden Schlüssel ${deleteKey} ab Wurzel.`
+    );
+
+    let parent = null;
+    let parentSide = null;
+    let cur = rootNode;
+
+    while (cur) {
+      const cmp = compareKeys(deleteKey, cur.key);
+      if (cmp === 0) break;
+      if (cmp < 0) {
+        pushStep(cur.key, 3, `${deleteKey} < ${cur.key} → steige in den linken Teilbaum ab.`);
+        parent = cur;
+        parentSide = 'left';
+        cur = cur.left;
+      } else {
+        pushStep(cur.key, 4, `${deleteKey} > ${cur.key} → steige in den rechten Teilbaum ab.`);
+        parent = cur;
+        parentSide = 'right';
+        cur = cur.right;
+      }
+    }
+
+    let deleted = false;
+    let caseType = 'not_found';
+    let replacementKey = null;
+
+    if (!cur) {
+      pushStep(null, 2, `Schlüssel ${deleteKey} ist nicht im BST vorhanden – Baum bleibt unverändert.`);
+    } else if (!cur.left && !cur.right) {
+      caseType = 'leaf';
+      deleted = true;
+      pushStep(cur.key, 6, `Fall 1 (Blatt): Knoten ${cur.key} hat keine Kinder → kann direkt entfernt werden.`);
+      if (!parent) rootNode = null;
+      else parent[parentSide] = null;
+      pushStep(parent ? parent.key : null, 6, `Blatt ${deleteKey} gelöscht. Baumstruktur bleibt gültiger BST.`);
+    } else if (!cur.left || !cur.right) {
+      caseType = 'one_child';
+      deleted = true;
+      const child = cur.left || cur.right;
+      replacementKey = child.key;
+      pushStep(
+        cur.key,
+        7,
+        `Fall 2 (1 Kind): Knoten ${cur.key} hat genau ein Kind (${child.key}) → Kind rückt direkt nach.`
+      );
+      if (!parent) rootNode = child;
+      else parent[parentSide] = child;
+      pushStep(child.key, 7, `Knoten ${deleteKey} entfernt; einziges Kind ${child.key} wurde an dessen Stelle eingehängt.`);
+    } else {
+      caseType = 'two_children';
+      deleted = true;
+      pushStep(
+        cur.key,
+        8,
+        `Fall 3 (2 Kinder): Knoten ${cur.key} hat zwei Teilbäume → suche Inorder-Nachfolger (Minimum im rechten Teilbaum).`
+      );
+      let succParent = cur;
+      let succ = cur.right;
+      while (succ.left) {
+        succParent = succ;
+        succ = succ.left;
+      }
+      replacementKey = succ.key;
+      pushStep(
+        succ.key,
+        10,
+        `Inorder-Nachfolger gefunden: ${succ.key} (kleinster Schlüssel im rechten Teilbaum von ${cur.key}).`
+      );
+      cur.key = succ.key;
+      if (succParent === cur) {
+        cur.right = succ.right;
+      } else {
+        succParent.left = succ.right;
+      }
+      pushStep(
+        cur.key,
+        12,
+        `Schlüssel ${deleteKey} durch Inorder-Nachfolger ${replacementKey} ersetzt und Originalknoten entfernt → gültiger BST.`
+      );
+    }
+
+    const finalTree = cloneTree(rootNode);
+    const traversals = getTraversals(finalTree);
+
+    return {
+      algorithm: 'bst_delete',
+      mode: 'bst_delete',
+      avl: false,
+      deleteKey,
+      deleted,
+      caseType,
+      replacementKey,
+      codeLines: BST_DELETE_CODE.slice(),
+      steps,
+      finalTree,
+      traversals
+    };
+  }
+
   /* =========================================================================
    * 5. Graph Algorithms (Skript Kap. 10: Dijkstra, DFS, BFS, Kruskal)
    * ========================================================================= */
@@ -1906,6 +2050,7 @@
     lomutoComparison,
     heapsortTrace,
     bstAvlTrace,
+    bstDeleteTrace,
     graphTrace,
     binsearchTrace,
     fastpowTrace,

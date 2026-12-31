@@ -59,6 +59,8 @@
     avlTrace: null,
     avlStep: 0,
     avlError: '',
+    avlDeleteKey: '',
+    avlDeleteActive: false,
 
     // Sub-lab D: Graphs
     graphAlgo: 'dijkstra', // 'dijkstra' | 'dfs' | 'bfs' | 'kruskal'
@@ -214,6 +216,8 @@
     state.avlMode = mode || state.avlMode;
     state.avlKeys = keys.slice();
     state.avlInput = keys.join(', ');
+    state.avlDeleteActive = false;
+    state.avlDeleteKey = '';
     if (state.avlMode === 'script_months') {
       state.avlTrace = ALGOS.bstAvlTrace(keys, { avl: true, mode: 'script_months' });
     } else if (state.avlMode === 'bst') {
@@ -221,6 +225,18 @@
     } else {
       state.avlTrace = ALGOS.bstAvlTrace(keys, { avl: true, mode: 'incremental' });
     }
+    state.avlStep = 0;
+    state.avlError = '';
+  }
+
+  function computeBstDelete(keys, deleteKey) {
+    const ALGOS = getAlgos();
+    state.avlMode = 'bst';
+    state.avlKeys = keys.slice();
+    state.avlInput = keys.join(', ');
+    state.avlDeleteKey = String(deleteKey);
+    state.avlDeleteActive = true;
+    state.avlTrace = ALGOS.bstDeleteTrace(keys, deleteKey);
     state.avlStep = 0;
     state.avlError = '';
   }
@@ -1131,6 +1147,16 @@
     const step = trace.steps[state.avlStep] || trace.steps[0];
     const trav = step.traversals || { preorder: [], inorder: [], postorder: [] };
     const rotLabel = step.rotation ? ROTATION_LABELS[step.rotation] || step.rotation : null;
+    const isBstDelete = trace.algorithm === 'bst_delete';
+    const deleteCaseBadge = isBstDelete
+      ? trace.caseType === 'leaf'
+        ? '<span class="badge badge--info">Fall 1: Blatt löschen</span>'
+        : trace.caseType === 'one_child'
+          ? '<span class="badge badge--info">Fall 2: 1 Kind (' + GGI1.UI.escHtml(trace.replacementKey) + ')</span>'
+          : trace.caseType === 'two_children'
+            ? '<span class="badge badge--warn">Fall 3: 2 Kinder · Nachfolger ' + GGI1.UI.escHtml(trace.replacementKey) + '</span>'
+            : '<span class="badge badge--danger">Schlüssel nicht gefunden</span>'
+      : '';
 
     const stageHtml =
       '<div class="step-message">' +
@@ -1138,6 +1164,7 @@
       GGI1.UI.escHtml(step.message) +
       '</span>' +
       '<div class="lab-metrics">' +
+      deleteCaseBadge +
       (rotLabel ? '<span class="badge badge--warn">' + GGI1.UI.escHtml(rotLabel) + '</span>' : '') +
       (step.unbalancedKeys && step.unbalancedKeys.length > 0
         ? '<span class="badge badge--danger">|bf| &ge; 2 bei: ' + GGI1.UI.escHtml(step.unbalancedKeys.join(', ')) + '</span>'
@@ -1159,7 +1186,11 @@
 
     return {
       stageHtml,
-      codeHtml: renderCodePanel('BST / AVL-Ausgleich · Kap. 9.4 (S. 357–364)', trace.codeLines, step.line)
+      codeHtml: renderCodePanel(
+        isBstDelete ? 'BST-Löschen (3 Fälle) · Kap. 9.3 (S. 274–277)' : 'BST / AVL-Ausgleich · Kap. 9.4 (S. 357–364)',
+        trace.codeLines,
+        step.line
+      )
     };
   }
 
@@ -1201,6 +1232,25 @@
       '</div>' +
       '<button type="submit" class="btn btn--primary btn--sm">Baum aufbauen</button>' +
       '</form>' +
+      (state.avlMode === 'bst'
+        ? '<form class="lab-input-form" style="margin-top:10px;" data-action="bst-delete-form">' +
+          '<div class="field" style="flex:1 1 200px;">' +
+          '<label class="field-label" for="bst-delete-input">BST-Löschen (Kap. 9.3 · 3 Fälle): Schlüssel entfernen</label>' +
+          '<input id="bst-delete-input" name="deleteKey" type="text" class="text-input text-input--mono" value="' +
+          GGI1.UI.escHtml(state.avlDeleteKey) +
+          '" placeholder="Schlüssel zum Löschen, z. B. 15">' +
+          '</div>' +
+          '<button type="submit" class="btn btn--secondary btn--sm">Schlüssel löschen</button>' +
+          (state.avlDeleteActive
+            ? '<button type="button" class="btn btn--ghost btn--sm" data-action="bst-delete-clear">Zurück zum Aufbau</button>'
+            : '') +
+          '</form>' +
+          '<div class="filter-bar" style="margin-top:8px;">' +
+          '<button type="button" class="chip" data-action="bst-delete-demo" data-key="5">Fall 1: Blatt (5)</button>' +
+          '<button type="button" class="chip" data-action="bst-delete-demo" data-key="10">Fall 2: 1 Kind (10)</button>' +
+          '<button type="button" class="chip" data-action="bst-delete-demo" data-key="15">Fall 3: 2 Kinder (15)</button>' +
+          '</div>'
+        : '') +
       (state.avlError
         ? '<div class="error-banner" style="margin-top:10px;" role="alert">' +
           GGI1.UI.svgIcon('alert', 'icon--sm') +
@@ -2225,6 +2275,22 @@
         return;
       }
 
+      if (action === 'bst-delete-demo') {
+        stopPlayback();
+        const kRaw = btn.getAttribute('data-key');
+        const key = /^-?\d+$/.test(String(kRaw || '')) ? Number(kRaw) : String(kRaw || '');
+        computeBstDelete(ALGOS.PRESETS.avlNumbers, key);
+        render();
+        return;
+      }
+
+      if (action === 'bst-delete-clear') {
+        stopPlayback();
+        computeAvl(state.avlKeys.length ? state.avlKeys : ALGOS.PRESETS.avlNumbers, 'bst');
+        render();
+        return;
+      }
+
       // Graph actions
       if (action === 'graph-algo') {
         stopPlayback();
@@ -2355,6 +2421,22 @@
         }
         const targetMode = state.avlMode === 'script_months' ? 'avl' : state.avlMode;
         computeAvl(parsed.values, targetMode);
+        render();
+        return;
+      }
+
+      if (action === 'bst-delete-form') {
+        stopPlayback();
+        const raw = form.elements.deleteKey ? form.elements.deleteKey.value.trim() : '';
+        if (!raw) {
+          state.avlError = 'Bitte gib einen zu löschenden Schlüssel ein.';
+          render();
+          return;
+        }
+        const keys = state.avlKeys.length ? state.avlKeys : ALGOS.PRESETS.avlNumbers;
+        const allNum = keys.every((k) => typeof k === 'number');
+        const delKey = allNum && /^-?\d+$/.test(raw) ? Number(raw) : raw;
+        computeBstDelete(keys, delKey);
         render();
         return;
       }
@@ -2517,8 +2599,12 @@
       } else if (Array.isArray(spec.data)) {
         computeAvl(spec.data, lab === 'bst' ? 'bst' : 'avl');
       } else if (spec.data && Array.isArray(spec.data.keys)) {
-        const mode = spec.data.avl === false ? 'bst' : 'avl';
-        computeAvl(spec.data.keys, mode);
+        if (spec.data.deleteKey !== undefined) {
+          computeBstDelete(spec.data.keys, spec.data.deleteKey);
+        } else {
+          const mode = spec.data.avl === false ? 'bst' : 'avl';
+          computeAvl(spec.data.keys, mode);
+        }
       } else {
         computeAvl(ALGOS.PRESETS.avlMonths, 'script_months');
       }

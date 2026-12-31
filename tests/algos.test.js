@@ -412,6 +412,7 @@ test('Browser script load attaches window.GGI1.ALGOS with all presets', () => {
     'lomutoComparison',
     'heapsortTrace',
     'bstAvlTrace',
+    'bstDeleteTrace',
     'graphTrace',
     'binsearchTrace',
     'fastpowTrace',
@@ -448,5 +449,47 @@ test('Official mock exam verification vectors: Quicksort k=1 (3rd call) & Min-He
   assert.deepEqual(hs.extractSnapshots[0].array, [60, 71, 80, 79, 93, 89, 81, 47]);
   assert.deepEqual(hs.extractSnapshots[1].array, [71, 79, 80, 81, 93, 89, 60, 47]);
   assert.deepEqual(hs.extractSnapshots[2].array, [79, 81, 80, 89, 93, 71, 60, 47]);
+});
+
+test('BST Delete (Kap. 9.3): all 3 cases (leaf, 1 child, 2 children with inorder successor) & not_found', () => {
+  const keys = [30, 15, 45, 10, 20, 5, 25, 22];
+
+  // Case 1: Leaf (5)
+  const delLeaf = ALGOS.bstDeleteTrace(keys, 5);
+  assert.equal(delLeaf.deleted, true);
+  assert.equal(delLeaf.caseType, 'leaf');
+  assert.equal(delLeaf.replacementKey, null);
+  assert.deepEqual(delLeaf.traversals.inorder, [10, 15, 20, 22, 25, 30, 45]);
+  assert.ok(delLeaf.steps.length >= 3);
+
+  // Case 2: One child (10 -> child 5)
+  const delOne = ALGOS.bstDeleteTrace(keys, 10);
+  assert.equal(delOne.deleted, true);
+  assert.equal(delOne.caseType, 'one_child');
+  assert.equal(delOne.replacementKey, 5);
+  assert.deepEqual(delOne.traversals.inorder, [5, 15, 20, 22, 25, 30, 45]);
+
+  // Case 3a: Two children (15 -> inorder successor 20)
+  const delTwo = ALGOS.bstDeleteTrace(keys, 15);
+  assert.equal(delTwo.deleted, true);
+  assert.equal(delTwo.caseType, 'two_children');
+  assert.equal(delTwo.replacementKey, 20);
+  assert.deepEqual(delTwo.traversals.inorder, [5, 10, 20, 22, 25, 30, 45]);
+  assert.equal(delTwo.finalTree.left.key, 20);
+  assert.equal(delTwo.finalTree.left.right.key, 25);
+
+  // Case 3b: Two children at root (30 -> inorder successor 45)
+  const delRoot = ALGOS.bstDeleteTrace(keys, 30);
+  assert.equal(delRoot.deleted, true);
+  assert.equal(delRoot.caseType, 'two_children');
+  assert.equal(delRoot.replacementKey, 45);
+  assert.equal(delRoot.finalTree.key, 45);
+  assert.deepEqual(delRoot.traversals.inorder, [5, 10, 15, 20, 22, 25, 45]);
+
+  // Not found
+  const delMiss = ALGOS.bstDeleteTrace(keys, 999);
+  assert.equal(delMiss.deleted, false);
+  assert.equal(delMiss.caseType, 'not_found');
+  assert.deepEqual(delMiss.traversals.inorder, [5, 10, 15, 20, 22, 25, 30, 45]);
 });
 

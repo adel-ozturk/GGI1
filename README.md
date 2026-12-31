@@ -5,14 +5,14 @@ Kleine Web-App zum Lernen und Üben für Grundgebiete der Informatik 1 (GGI 1). 
 ## Was drin ist
 
 - **Video-Kurs (22 Episoden):** Strukturierter Kurs in 4 Blöcken mit Kurz-Skript, Prüfungsfallen, Mini-Quiz, Notizen und direktem Sprung ins passende Labor oder Training.
-- **Lernplan & Quellen:** 4 Module (Kapitel 1 bis 11 + 9.4 AVL), dreistufiger Status (`Offen`, `Verstanden`, `Klausursicher`), Markierungen, Notizen, KGÜ 01–12 sowie Top-15 Prüfungsfallen und abdeckbare Komplexitäts-Matrix.
+- **Lernplan & Quellen:** 4 Module (Kapitel 1 bis 11 + 9.4 AVL), dreistufiger Status (`Offen`, `Verstanden`, `Klausursicher`), Markierungen, Notizen, KGÜ 01–12 sowie Top-20 Prüfungsfallen und abdeckbare Komplexitäts-Matrix.
 - **Fünf interaktive Algorithmen-Labore** nach den Konventionen aus dem Skript:
   - Quicksort (Kap. 7.2, Hoare/Sedgewick mit Pivot `A[r]` und linker Teilfolge zuerst, inkl. Vergleich zu Lomuto)
   - Min-Heapsort (Kap. 7.3, 1-indiziert mit leerem `A[0]`, absteigende Sortierung, Array + SVG-Baum)
-  - BST und AVL-Bäume (Kap. 9.4, Blatthöhe `h = 1`, `bf = hL - hR`, Monatsbaum-Beispiel und Traversierungen)
+  - BST und AVL-Bäume (Kap. 9.3–9.4, Blatthöhe `h = 1`, `bf = hL - hR`, BST-Löschen mit allen 3 Fällen, Monatsbaum-Beispiel und Traversierungen)
   - Graphen (Kap. 10, Dijkstra mit `BLUE`/`GREEN`/`ORANGE`, DFS, BFS und Kruskal)
   - 8-Bit-Arithmetik (2er-Komplement, arithmetischer vs. logischer Shift) und Ringpuffer-Queue (`first = 0`, `last = 1`)
-- **Aufgabentrainer & 90-Minuten-Simulation:** Zufällig erzeugte Aufgaben inkl. C/C++ Code-Ausgabe und Teil-2 C-Lückencode, automatischer Fehler-Queue, Sprung ins passende Labor und Klausursimulation.
+- **Aufgabentrainer & 90-Minuten-Simulation:** Zufällig erzeugte Aufgaben inkl. C/C++ Code-Ausgabe, Teil-2 Lückencode mit Teilpunkten pro Lücke sowie freiem C/C++-Coden im Klausur-Modus (mit Prüfungs-Checkliste), automatischer Fehler-Queue, Sprung ins passende Labor und 90-Punkte-Klausursimulation.
 - **System-, Hell- und Dunkel-Design**, Fokus-Timer (25 oder 90 Minuten), Tastaturkürzel, JSON-Backup sowie automatischer GitHub-Gist-Sync mit konfliktfreiem Merge und Geräte-Kopplung per Link oder lokalem QR-Code.
 
 ## Lokal starten

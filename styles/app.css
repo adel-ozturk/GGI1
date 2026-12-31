@@ -1169,6 +1169,34 @@ pre code, .code-panel code { padding: 0; background: transparent; color: inherit
 .gap-result-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.84rem; font-weight: 600; }
 .gap-result-diff { font-size: 0.82rem; color: var(--label-2); word-break: break-word; }
 
+.free-write-wrap { display: flex; flex-direction: column; gap: 8px; }
+.free-req-list { margin: 4px 0 2px; padding-left: 20px; font-size: 0.88rem; line-height: 1.5; color: var(--label-2); display: flex; flex-direction: column; gap: 4px; }
+.free-code-editor {
+  width: 100%; min-height: 210px; padding: 14px 16px; border-radius: var(--radius-md);
+  border: 1px solid var(--accent-border); background: var(--code-bg); color: var(--code-text);
+  font-family: var(--font-mono); font-size: 0.86rem; line-height: 1.58; tab-size: 4;
+  resize: vertical; font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0;
+}
+.free-code-editor:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.free-solution-wrap {
+  margin-top: 12px; padding: 14px 16px; border-radius: var(--radius-md);
+  border: 0.5px solid var(--separator); background: var(--bg-2);
+  display: flex; flex-direction: column; gap: 10px; animation: panel-reveal 180ms var(--ease-out) both;
+}
+.free-checklist { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.free-check-item {
+  display: flex; align-items: flex-start; gap: 10px; padding: 9px 12px; min-height: 44px;
+  border-radius: var(--radius-sm); border: 0.5px solid var(--separator); background: var(--bg-cell);
+  font-size: 0.86rem; line-height: 1.45; cursor: pointer;
+}
+.free-check-item.is-checked { border-color: var(--ok-border); background: var(--ok-bg); }
+.free-check-item input[type="checkbox"] { margin-top: 3px; flex: 0 0 auto; width: 16px; height: 16px; accent-color: var(--ok); }
+.exam-rules-callout {
+  margin-bottom: 16px; padding: 12px 15px; border-radius: var(--radius-md);
+  border: 0.5px solid var(--warn-border); background: var(--warn-bg);
+  font-size: 0.88rem; line-height: 1.55; color: var(--label);
+}
+
 .mc-options { display: flex; flex-direction: column; gap: 8px; }
 .mc-option {
   width: 100%; min-height: 46px; display: flex; align-items: flex-start; gap: 12px;

@@ -15,7 +15,7 @@ SYLLABUS.modules.forEach((mod) => {
 });
 
 const VALID_CATEGORY_IDS = new Set(QUIZZES.CATEGORIES.map((c) => c.id));
-const VALID_LABS = new Set(['quicksort', 'heapsort', 'avl', 'graph', 'bits', 'ringbuffer']);
+const VALID_LABS = new Set(['quicksort', 'heapsort', 'avl', 'bst', 'graph', 'bits', 'ringbuffer']);
 
 function assertNoSpoilerPlaceholder(q, label) {
   assert.equal(typeof q.placeholder, 'string', `${label}: placeholder must be string`);
@@ -89,7 +89,7 @@ function assertValidQuestionShape(q, expectedCategoryId) {
   assert.equal(typeof q.scriptRef, 'string');
   assert.ok(q.scriptRef.trim().length > 0, 'scriptRef must be non-empty');
 
-  const maxPts = q.categoryId === 'c_coding' ? 8 : 5;
+  const maxPts = q.categoryId === 'c_coding' ? 8 : 6;
   assert.ok(
     Number.isInteger(q.points) && q.points >= 2 && q.points <= maxPts,
     `points out of range for ${q.id}: ${q.points}`
@@ -283,15 +283,22 @@ test('generateExam(18) still produces 18 distinct balanced Teil-1 questions acro
   }
 });
 
-test('c_coding category covers 10 distinct Teil-2 templates and enforces strict C-code & multi-gap scoring', () => {
+test('c_coding category covers 12 distinct Teil-2 templates, freeWrite metadata & strict C-code / multi-gap scoring', () => {
   const distinctTags = new Set();
   let multiGapCount = 0;
-  for (let i = 0; i < 140; i++) {
+  for (let i = 0; i < 180; i++) {
     const q = QUIZZES.generateQuestion('c_coding', 12000 + i);
     assertValidQuestionShape(q, 'c_coding');
     assert.equal(q.type, 'code');
     assert.equal(q.codeCheck, true);
     assert.equal(q.placeholder, 'C-Ausdruck / Codezeile eingeben');
+    // Every Teil-2 task must provide complete freeWrite (Frei schreiben / Klausur-Modus)
+    assert.ok(q.freeWrite && typeof q.freeWrite === 'object', `${q.id} missing freeWrite`);
+    assert.ok(typeof q.freeWrite.signature === 'string' && q.freeWrite.signature.trim().length > 5);
+    assert.ok(Array.isArray(q.freeWrite.requirements) && q.freeWrite.requirements.length >= 1);
+    assert.ok(typeof q.freeWrite.solution === 'string' && q.freeWrite.solution.trim().length > 10);
+    assert.ok(!q.freeWrite.solution.includes('/* LÜCKE'), `${q.id} freeWrite.solution must not contain gap markers`);
+    assert.ok(Array.isArray(q.freeWrite.checklist) && q.freeWrite.checklist.length >= 2);
     const tag = q.id
       .replace(/^q_c_coding_/, '')
       .replace(/_\d+$/, '')
@@ -325,8 +332,8 @@ test('c_coding category covers 10 distinct Teil-2 templates and enforces strict 
       }
     }
   }
-  assert.ok(distinctTags.size >= 10, `expected >= 10 distinct c_coding templates, got ${distinctTags.size}: ${[...distinctTags].join(', ')}`);
-  assert.ok(multiGapCount >= 40, `expected many multi-gap Teil-2 questions, got ${multiGapCount}`);
+  assert.ok(distinctTags.size >= 12, `expected >= 12 distinct c_coding templates, got ${distinctTags.size}: ${[...distinctTags].join(', ')}`);
+  assert.ok(multiGapCount >= 60, `expected many multi-gap Teil-2 questions, got ${multiGapCount}`);
 
   // Whitespace-forgiving around operators, strict on syntax/operators/case/semicolons
   const swapQ = { type: 'code', codeCheck: true, expected: '*a = *b;', acceptedFormats: [] };
@@ -395,12 +402,12 @@ test('New Teil-1 generators (Heap-Classifier, Insertion Sort, Adjazenzmatrix t4_
     const qGraph = QUIZZES.generateQuestion('graphs_design', 21000 + i);
     if (qGraph.id.includes('adj_matrix')) {
       seen.adj_matrix++;
-      assert.equal(qGraph.points, 2);
+      assert.ok(qGraph.points >= 2 && qGraph.points <= 3);
       assert.equal(qGraph.topicId, 't4_6');
     }
-    if (qGraph.id.includes('kruskal_order') || qGraph.id.includes('kruskal_rej')) {
+    if (qGraph.id.includes('kruskal_order') || qGraph.id.includes('kruskal_rej') || qGraph.id.includes('kruskal_edge_seq')) {
       seen.kruskal_ext++;
-      assert.equal(qGraph.points, 5);
+      assert.ok(qGraph.points >= 5 && qGraph.points <= 6);
       assert.equal(qGraph.labPreset.lab, 'graph');
       assert.equal(qGraph.labPreset.data.algo, 'kruskal');
     }
@@ -408,7 +415,7 @@ test('New Teil-1 generators (Heap-Classifier, Insertion Sort, Adjazenzmatrix t4_
     const qTree = QUIZZES.generateQuestion('trees_linear', 22000 + i);
     if (qTree.id.includes('bst_leaves')) {
       seen.bst_leaves++;
-      assert.equal(qTree.points, 3);
+      assert.ok(qTree.points >= 3 && qTree.points <= 4);
       assert.equal(qTree.topicId, 't4_4');
       const tr = ALGOS.bstAvlTrace(qTree.labPreset.data.keys, { avl: false, mode: 'incremental' });
       const countLeaves = (node) => (!node ? 0 : !node.left && !node.right ? 1 : countLeaves(node.left) + countLeaves(node.right));
@@ -428,7 +435,13 @@ test('Algorithm-backed questions match ALGOS ground truth dynamically and attach
   let hsChecked = 0;
   for (let i = 0; i < 60; i++) {
     const q = QUIZZES.generateQuestion('quicksort', 5000 + i);
-    if (!q.id.includes('ins_sort') && !q.id.includes('counting_sort')) {
+    if (
+      !q.id.includes('ins_sort') &&
+      !q.id.includes('sel_sort') &&
+      !q.id.includes('bub_sort') &&
+      !q.id.includes('str_sort_ptr') &&
+      !q.id.includes('counting_sort')
+    ) {
       assert.ok(q.labPreset !== null, `expected labPreset on ${q.id}`);
     }
     if (q.labPreset && q.labPreset.lab === 'quicksort') {
@@ -777,4 +790,64 @@ test('P1 exam generators, undirected Kruskal edge normalization, exam(20) graph 
     const txt = fs.readFileSync(path.join(rootDir, rel), 'utf8');
     assert.ok(!/[A-Z]:\\(?:Users|Meine Ablage|Dev)/i.test(txt), `local path leaked in ${rel}`);
   });
+});
+
+test('New exam-gap generators (BST delete, Selection/Bubble/String sort, 4-Bit add, lValue, 2D matrix, List delete/insertBefore, FileIO/qsort) & 30-seed 90-pt calibration', () => {
+  const seen = {
+    bst_delete: 0,
+    sel_sort: 0,
+    bub_sort: 0,
+    str_sort_ptr: 0,
+    add4bit: 0,
+    lvalue_assign: 0,
+    matrix_2d_ptr: 0,
+    list_del_ins: 0,
+    fileio_qsort: 0
+  };
+
+  for (let i = 0; i < 160; i++) {
+    const qSort = QUIZZES.generateQuestion('quicksort', 50000 + i);
+    if (qSort.id.includes('sel_sort')) seen.sel_sort++;
+    if (qSort.id.includes('bub_sort')) seen.bub_sort++;
+    if (qSort.id.includes('str_sort_ptr')) seen.str_sort_ptr++;
+
+    const qBits = QUIZZES.generateQuestion('bits_control', 51000 + i);
+    if (qBits.id.includes('add4bit')) seen.add4bit++;
+    if (qBits.id.includes('lvalue_assign')) seen.lvalue_assign++;
+
+    const qTree = QUIZZES.generateQuestion('trees_linear', 52000 + i);
+    if (qTree.id.includes('bst_delete')) seen.bst_delete++;
+
+    const qOut = QUIZZES.generateQuestion('code_output', 53000 + i);
+    if (qOut.id.includes('matrix_2d_ptr')) seen.matrix_2d_ptr++;
+
+    const qCode = QUIZZES.generateQuestion('c_coding', 54000 + i);
+    if (qCode.id.includes('list_del_ins')) seen.list_del_ins++;
+    if (qCode.id.includes('fileio_qsort')) seen.fileio_qsort++;
+  }
+
+  Object.keys(seen).forEach((k) => {
+    assert.ok(seen[k] >= 3, `expected >= 3 hits for new generator ${k}, got ${seen[k]}`);
+  });
+
+  // 30-seed 90-pt exam calibration test: every seed in [86, 94], Teil 2 = 30 P., average in [88, 92]
+  let sumTotal = 0;
+  for (let s = 1; s <= 30; s++) {
+    const exam = QUIZZES.generateExam(20, 60000 + s * 37);
+    assert.equal(exam.length, 20);
+    let t1 = 0;
+    let t2 = 0;
+    exam.forEach((q) => {
+      assertValidQuestionShape(q);
+      assertNoSpoilerPlaceholder(q, `calib/${s}/${q.id}`);
+      if (q.categoryId === 'c_coding') t2 += q.points;
+      else t1 += q.points;
+    });
+    const tot = t1 + t2;
+    sumTotal += tot;
+    assert.equal(t2, 30, `seed ${s}: Teil 2 should be 30 P., got ${t2}`);
+    assert.ok(tot >= 86 && tot <= 94, `seed ${s}: totalPoints=${tot} outside [86, 94]`);
+  }
+  const avg = sumTotal / 30;
+  assert.ok(avg >= 88 && avg <= 92, `average totalPoints=${avg.toFixed(2)} outside [88, 92]`);
 });

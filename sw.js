@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'ggi1-master-v6';
+const CACHE_NAME = 'ggi1-master-v7';
 
 const STATIC_ASSETS = [
   './',

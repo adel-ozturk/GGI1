@@ -73,10 +73,14 @@
 
     // Fokus-Drill state
     drillCategory: 'all',
+    codingMode: 'gaps', // 'gaps' | 'free' (for Teil-2 c_coding questions with freeWrite)
     drillQuestion: null,
     drillUserAnswer: '',
     drillSelectedIdx: null,
     drillResult: null, // { correct, normalizedUser, expectedDisplay, addedToMistakes, removedFromMistakes }
+    drillFreeCode: '',
+    drillFreeRevealed: false,
+    drillFreeChecks: {},
     drillSessionCount: 0,
     drillSessionCorrect: 0,
 
@@ -205,6 +209,9 @@
     state.drillUserAnswer = '';
     state.drillSelectedIdx = null;
     state.drillResult = null;
+    state.drillFreeCode = '';
+    state.drillFreeRevealed = false;
+    state.drillFreeChecks = {};
     state.shouldFocusInput = state.drillQuestion.type !== 'mc';
   }
 
@@ -446,9 +453,87 @@
 
     const checked = Boolean(opts.result);
     const result = opts.result;
+    const isFreeWriteActive = Boolean(opts.freeMode && q.freeWrite);
 
     let answerHtml = '';
-    if (q.type === 'mc' && Array.isArray(q.options)) {
+    if (isFreeWriteActive) {
+      const fw = q.freeWrite;
+      const reqsHtml = Array.isArray(fw.requirements) && fw.requirements.length
+        ? '<ul class="free-req-list">' +
+          fw.requirements.map((r) => '<li>' + formatInlineCode(r) + '</li>').join('') +
+          '</ul>'
+        : '';
+      const checklist = Array.isArray(fw.checklist) ? fw.checklist : [];
+      const checks = opts.freeChecks || {};
+      const checkedCount = checklist.filter((_item, idx) => Boolean(checks[idx])).length;
+
+      answerHtml =
+        '<div class="free-write-wrap">' +
+        '<div class="field-label" style="margin-bottom:4px;">Funktionssignatur &amp; gegebene Typen (ohne Lückengerüst)</div>' +
+        '<pre class="quiz-code"><code>' +
+        GGI1.UI.escHtml(fw.signature || '') +
+        '</code></pre>' +
+        reqsHtml +
+        '<label class="field-label" for="trainer-free-code" style="margin-top:8px;display:block;">Deine vollständige C/C++-Implementierung (Tab fügt 4 Leerzeichen ein)</label>' +
+        '<textarea id="trainer-free-code" class="free-code-editor" data-action="free-code-input" rows="11" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Schreibe hier die komplette Funktion frei wie in Teil 2 der Dynexite-Klausur …"' +
+        (checked ? ' disabled' : '') +
+        '>' +
+        GGI1.UI.escHtml(opts.freeCode || '') +
+        '</textarea>' +
+        (!opts.freeRevealed && !checked
+          ? '<div class="answer-row" style="margin-top:10px;"><button type="button" class="btn btn--primary" data-action="free-reveal">' +
+            GGI1.UI.svgIcon('check', 'icon--sm') +
+            ' Lösung vergleichen</button></div>'
+          : '') +
+        (opts.freeRevealed || checked
+          ? '<div class="free-solution-wrap">' +
+            '<div class="feedback-head" style="margin-bottom:6px;"><span>Vollständige Musterlösung</span>' +
+            '<span class="badge badge--info">Prüfungs-Checkliste: ' +
+            checkedCount +
+            ' / ' +
+            checklist.length +
+            '</span></div>' +
+            '<pre class="quiz-code"><code>' +
+            GGI1.UI.escHtml(fw.solution || '') +
+            '</code></pre>' +
+            (checklist.length
+              ? '<div class="free-checklist" role="group" aria-label="Prüfungs-Checkliste">' +
+                checklist
+                  .map((item, idx) => {
+                    const isCk = Boolean(checks[idx]);
+                    return (
+                      '<label class="free-check-item' +
+                      (isCk ? ' is-checked' : '') +
+                      '">' +
+                      '<input type="checkbox" data-action="free-check-toggle" data-idx="' +
+                      idx +
+                      '"' +
+                      (isCk ? ' checked' : '') +
+                      (checked ? ' disabled' : '') +
+                      '>' +
+                      '<span>' +
+                      formatInlineCode(item) +
+                      '</span>' +
+                      '</label>'
+                    );
+                  })
+                  .join('') +
+                '</div>'
+              : '') +
+            (!checked
+              ? '<div class="action-bar" style="margin-top:12px;">' +
+                '<button type="button" class="btn btn--primary btn--sm" data-action="free-grade" data-correct="true">' +
+                GGI1.UI.svgIcon('check', 'icon--sm') +
+                ' Als richtig werten</button>' +
+                '<button type="button" class="btn btn--danger btn--sm" data-action="free-grade" data-correct="false">' +
+                GGI1.UI.svgIcon('x', 'icon--sm') +
+                ' Lücke / In Fehler-Queue</button>' +
+                '</div>'
+              : '') +
+            '</div>'
+          : '') +
+        '</div>';
+    } else if (q.type === 'mc' && Array.isArray(q.options)) {
       const expectedIdx =
         typeof q.expectedIndex === 'number' ? q.expectedIndex : q.options.indexOf(String(q.expected));
       answerHtml =
@@ -687,7 +772,7 @@
       '<p class="quiz-prompt">' +
       formatMultiline(q.prompt) +
       '</p>' +
-      (q.code ? '<pre class="quiz-code"><code>' + formatQuizCode(q.code) + '</code></pre>' : '') +
+      (q.code && !isFreeWriteActive ? '<pre class="quiz-code"><code>' + formatQuizCode(q.code) + '</code></pre>' : '') +
       answerHtml +
       feedbackHtml +
       '<div class="shortcut-strip">' +
@@ -757,6 +842,24 @@
           ' richtig</span>'
         : '';
 
+    const showCodingModeToggle =
+      state.drillCategory === 'c_coding' ||
+      Boolean(state.drillQuestion && state.drillQuestion.freeWrite);
+
+    const codingModeToggleHtml = showCodingModeToggle
+      ? '<div class="action-bar" style="margin-top:10px;justify-content:space-between;flex-wrap:wrap;gap:8px;">' +
+        '<span class="field-label" style="margin:0;">Teil-2 Trainingsmodus:</span>' +
+        '<div class="segmented" role="group" aria-label="Teil-2 Trainingsmodus" data-seg-id="drill-coding-mode">' +
+        '<button type="button" class="segmented-btn' +
+        (state.codingMode === 'gaps' ? ' is-active' : '') +
+        '" data-action="drill-coding-mode" data-mode="gaps">Lückencode (Auto-Check)</button>' +
+        '<button type="button" class="segmented-btn' +
+        (state.codingMode === 'free' ? ' is-active' : '') +
+        '" data-action="drill-coding-mode" data-mode="free">Frei schreiben (Klausur-Modus)</button>' +
+        '</div>' +
+        '</div>'
+      : '';
+
     return (
       '<div class="sheet">' +
       '<div class="sheet-header">' +
@@ -771,12 +874,17 @@
       '<div class="filter-bar" role="group" aria-label="Drill-Kategorie wählen">' +
       chipsHtml +
       '</div>' +
+      codingModeToggleHtml +
       '</div>' +
       (state.drillQuestion
         ? renderQuestionCard(state.drillQuestion, {
             result: state.drillResult,
             userAnswer: state.drillUserAnswer,
             selectedIdx: state.drillSelectedIdx,
+            freeMode: state.codingMode === 'free',
+            freeCode: state.drillFreeCode,
+            freeRevealed: state.drillFreeRevealed,
+            freeChecks: state.drillFreeChecks,
             mcAction: 'drill-mc',
             submitAction: 'drill-submit',
             nextAction: 'drill-next',
@@ -964,8 +1072,11 @@
         '<div class="exam-grade-box" style="margin-bottom:16px;">' +
         '<div class="exam-stat-cell"><span class="exam-stat-label">Aufgaben</span><span class="exam-stat-value">20 Fragen (~90 P.)</span></div>' +
         '<div class="exam-stat-cell"><span class="exam-stat-label">Bearbeitungszeit</span><span class="exam-stat-value">90:00 Min.</span></div>' +
-        '<div class="exam-stat-cell"><span class="exam-stat-label">Bestehensgrenze</span><span class="exam-stat-value">50 % (4,0)</span></div>' +
-        '<div class="exam-stat-cell"><span class="exam-stat-label">Aufbau</span><span class="exam-stat-value">Teil 1 + Teil 2 (C-Code)</span></div>' +
+        '<div class="exam-stat-cell"><span class="exam-stat-label">Bestehensgrenze</span><span class="exam-stat-value">50 % (45,0 P. = 4,0)</span></div>' +
+        '<div class="exam-stat-cell"><span class="exam-stat-label">Aufbau</span><span class="exam-stat-value">~60 P. Teil 1 + 30 P. Teil 2</span></div>' +
+        '</div>' +
+        '<div class="exam-rules-callout" role="note">' +
+        '<strong>Offizielle Prüfungsbedingungen:</strong> Keine Hilfsmittel und <strong>kein Taschenrechner</strong> erlaubt — lege dir leeres Schmierpapier und Stift bereit, um Quicksort, Heapsort, Bit-Ketten, Dijkstra und Kruskal von Hand mitzurechnen. Regelmäßige Bestehensgrenze: 50 % (45,0 / 90 P.), Note 2,0 ab 71,3 P. (79,2 %), Note 1,0 ab 82,5 P. (91,7 %).' +
         '</div>' +
         '<div class="action-bar">' +
         '<button type="button" class="btn btn--primary" data-action="exam-start">' +
@@ -1524,6 +1635,50 @@
         return;
       }
 
+      if (action === 'drill-coding-mode') {
+        const nextCodingMode = btn.getAttribute('data-mode') === 'free' ? 'free' : 'gaps';
+        if (nextCodingMode !== state.codingMode) {
+          state.codingMode = nextCodingMode;
+          state.drillResult = null;
+          state.drillFreeRevealed = false;
+          state.drillFreeChecks = {};
+          render();
+        }
+        return;
+      }
+
+      if (action === 'free-reveal') {
+        state.drillFreeRevealed = true;
+        render();
+        return;
+      }
+
+      if (action === 'free-grade') {
+        const q = state.drillQuestion;
+        if (!q || state.drillResult) return;
+        const isCorrect = btn.getAttribute('data-correct') === 'true';
+        const storeRes = STORE ? STORE.recordDrillResult(q, isCorrect) : { addedToMistakes: false, removedFromMistakes: false };
+        state.drillSessionCount += 1;
+        if (isCorrect) state.drillSessionCorrect += 1;
+        state.drillResult = Object.assign(
+          {
+            correct: isCorrect,
+            partial: false,
+            earnedPoints: isCorrect ? (Number(q.points) || 7) : 0,
+            maxPoints: Number(q.points) || 7,
+            normalizedUser: 'Selbstbewertung (Frei schreiben)',
+            expectedDisplay: q.expected || ''
+          },
+          storeRes
+        );
+        showToast(
+          isCorrect ? 'Als richtig gewertet!' : 'In der Fehler-Queue gespeichert.',
+          isCorrect ? 'ok' : 'warn'
+        );
+        render();
+        return;
+      }
+
       if (action === 'drill-mc') {
         const idx = Number(btn.getAttribute('data-idx'));
         if (!Number.isNaN(idx)) {
@@ -1759,7 +1914,22 @@
       }
     });
 
+    containerEl.addEventListener('change', (e) => {
+      const ck = e.target.closest('[data-action="free-check-toggle"]');
+      if (!ck) return;
+      const idx = Number(ck.getAttribute('data-idx'));
+      if (!Number.isNaN(idx)) {
+        state.drillFreeChecks[idx] = Boolean(ck.checked);
+        render();
+      }
+    });
+
     containerEl.addEventListener('input', (e) => {
+      const freeEditor = e.target.closest('[data-action="free-code-input"]');
+      if (freeEditor) {
+        state.drillFreeCode = freeEditor.value;
+        return;
+      }
       const gapInp = e.target.closest('[data-action="exam-gap-input"]');
       if (gapInp && state.exam && state.exam.status === 'running') {
         const curIdx = state.exam.currentIndex;
@@ -1785,6 +1955,18 @@
   function handleKeydown(e) {
     if (!containerEl || containerEl.hidden) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+    if (e.key === 'Tab' && e.target && e.target.id === 'trainer-free-code') {
+      e.preventDefault();
+      const ta = e.target;
+      const start = ta.selectionStart || 0;
+      const end = ta.selectionEnd || 0;
+      const val = ta.value || '';
+      ta.value = val.slice(0, start) + '    ' + val.slice(end);
+      ta.selectionStart = ta.selectionEnd = start + 4;
+      state.drillFreeCode = ta.value;
+      return;
+    }
 
     const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
     const inEditable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
