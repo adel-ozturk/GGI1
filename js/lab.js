@@ -1303,11 +1303,11 @@
     });
 
     const padX = 62;
-    const padY = 56;
+    const padY = 62;
     const vx = Math.floor(minX - padX);
     const vy = Math.floor(minY - padY);
     const vw = Math.ceil(maxX - minX + padX * 2);
-    const vh = Math.ceil(maxY - minY + padY * 2 + 12);
+    const vh = Math.ceil(maxY - minY + padY * 2 + 18);
 
     const blueSet = new Set(step.blue || []);
     const greenSet = new Set(step.green || []);
@@ -1451,7 +1451,7 @@
           ? '<text class="svg-node-meta" x="' +
             n.x +
             '" y="' +
-            (n.y + 34) +
+            (n.y + 40) +
             '">' +
             GGI1.UI.escHtml(subLabel) +
             '</text>'
@@ -1667,7 +1667,7 @@
       '</div>' +
       '<div class="lab-toolbar">' +
       '<div class="filter-bar">' +
-      '<div class="field" style="min-width:240px;">' +
+      '<div class="field" style="flex:1 1 240px;min-width:0;max-width:100%;">' +
       '<label class="field-label" for="graph-preset-select">Graph-Vorlage</label>' +
       '<select id="graph-preset-select" class="select-input" data-action="graph-preset">' +
       '<option value="default"' +
@@ -1686,7 +1686,7 @@
       '</select>' +
       '</div>' +
       (state.graphAlgo !== 'kruskal'
-        ? '<div class="field" style="min-width:130px;">' +
+        ? '<div class="field" style="flex:0 1 160px;min-width:130px;max-width:100%;">' +
           '<label class="field-label" for="graph-start-select">Startknoten</label>' +
           '<select id="graph-start-select" class="select-input" data-action="graph-start">' +
           graph.nodes
